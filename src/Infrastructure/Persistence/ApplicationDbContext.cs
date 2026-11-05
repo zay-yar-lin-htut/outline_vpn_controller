@@ -47,6 +47,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
             entity.Property(x => x.ServerUrl).HasMaxLength(2048).IsRequired();
             entity.Property(x => x.NormalizedServerUrl).HasMaxLength(700).IsRequired();
             entity.Property(x => x.ManagementApiKeyEncrypted).HasMaxLength(4096).IsRequired();
+            entity.Property(x => x.CertificateSha256).HasMaxLength(64);
             entity.Property(x => x.IsActive).IsRequired();
             entity.HasIndex(x => x.Name);
             entity.HasIndex(x => x.NormalizedServerUrl).IsUnique();

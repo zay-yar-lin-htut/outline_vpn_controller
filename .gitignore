@@ -5,3 +5,7 @@ obj/
 *.user
 *.suo
 report.txt
+node_modules/
+dist/
+.env.*
+!.env.example

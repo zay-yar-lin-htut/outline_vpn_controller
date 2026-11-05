@@ -31,6 +31,9 @@ public static class DependencyInjection
             client.Timeout = TimeSpan.FromSeconds(15);
             client.DefaultRequestHeaders.Accept.Add(
                 new System.Net.Http.Headers.MediaTypeWithQualityHeaderValue("application/json"));
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+        {
+            ServerCertificateCustomValidationCallback = OutlineCertificatePin.Validate
         });
         services.AddScoped<IOutlineManagementClient, OutlineManagementClient>();
         services.AddSingleton(TimeProvider.System);

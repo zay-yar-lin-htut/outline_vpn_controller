@@ -8,6 +8,12 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddControllers();
+var clientOrigins = builder.Configuration.GetSection("Client:AllowedOrigins").Get<string[]>()
+    ?? ["http://localhost:5173", "http://127.0.0.1:5173"];
+builder.Services.AddCors(options => options.AddPolicy("ClientApp", policy => policy
+    .WithOrigins(clientOrigins)
+    .WithMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
+    .WithHeaders("Content-Type", "X-API-Key")));
 builder.Services
     .AddAuthentication(ApiKeyAuthenticationDefaults.AuthenticationScheme)
     .AddScheme<AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>(
@@ -22,6 +28,7 @@ builder.Services.AddAuthorization(options =>
 
 var app = builder.Build();
 
+app.UseCors("ClientApp");
 app.UseAuthentication();
 app.UseAuthorization();
 

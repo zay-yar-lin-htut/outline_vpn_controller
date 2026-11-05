@@ -5,6 +5,7 @@ using CentralVpnController.Application.Security;
 using CentralVpnController.Domain;
 using CentralVpnController.Infrastructure.Persistence;
 using CentralVpnController.Infrastructure.Usage;
+using CentralVpnController.Infrastructure.Outline;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -63,6 +64,12 @@ public sealed class OutlineServersController : ControllerBase
             return BadRequest(new { error = "ManagementApiKey is required." });
         }
 
+        if (request.CertificateSha256 is not null &&
+            !OutlineCertificatePin.TryNormalize(request.CertificateSha256, out _))
+        {
+            return BadRequest(new { error = "CertificateSha256 must be a SHA-256 certificate fingerprint (64 hexadecimal characters)." });
+        }
+
         if (await _db.OutlineServers.AnyAsync(x => x.NormalizedServerUrl == normalizedUrl, cancellationToken))
         {
             return Conflict(new { error = "An Outline server with this URL is already registered." });
@@ -74,6 +81,7 @@ public sealed class OutlineServersController : ControllerBase
             ServerUrl = serverUrl,
             NormalizedServerUrl = normalizedUrl,
             ManagementApiKeyEncrypted = _encryption.Encrypt(request.ManagementApiKey),
+            CertificateSha256 = request.CertificateSha256 is null ? null : OutlineCertificatePin.Normalize(request.CertificateSha256),
             IsActive = true
         };
 
@@ -139,6 +147,15 @@ public sealed class OutlineServersController : ControllerBase
         }
 
         server.ManagementApiKeyEncrypted = _encryption.Encrypt(request.ManagementApiKey);
+        if (request.CertificateSha256 is not null)
+        {
+            if (!OutlineCertificatePin.TryNormalize(request.CertificateSha256, out var certificateSha256))
+            {
+                return BadRequest(new { error = "CertificateSha256 must be a SHA-256 certificate fingerprint (64 hexadecimal characters)." });
+            }
+
+            server.CertificateSha256 = certificateSha256;
+        }
         await _db.SaveChangesAsync(cancellationToken);
         return Ok(ToResponse(server));
     }
@@ -617,9 +634,10 @@ public sealed class OutlineServersController : ControllerBase
 public sealed record RegisterOutlineServerRequest(
     string? Name,
     string? ServerUrl,
-    string? ManagementApiKey);
+    string? ManagementApiKey,
+    string? CertificateSha256 = null);
 
-public sealed record UpdateOutlineCredentialRequest(string? ManagementApiKey);
+public sealed record UpdateOutlineCredentialRequest(string? ManagementApiKey, string? CertificateSha256 = null);
 
 public sealed record CreateAccessKeyRequest(
     string? Name,

@@ -69,6 +69,7 @@ public sealed class OutlineManagementClient : IOutlineManagementClient
         var endpoint = new Uri($"{server.ServerUrl.TrimEnd('/')}/server", UriKind.Absolute);
         using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
+        AddCertificatePin(request, server);
 
         var stopwatch = Stopwatch.StartNew();
         try
@@ -235,7 +236,16 @@ public sealed class OutlineManagementClient : IOutlineManagementClient
         var endpoint = new Uri($"{server.ServerUrl.TrimEnd('/')}/{relativePath}", UriKind.Absolute);
         var request = new HttpRequestMessage(method, endpoint);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
+        AddCertificatePin(request, server);
         return request;
+    }
+
+    private static void AddCertificatePin(HttpRequestMessage request, OutlineServer server)
+    {
+        if (!string.IsNullOrWhiteSpace(server.CertificateSha256))
+        {
+            request.Options.Set(OutlineCertificatePin.RequestOption, server.CertificateSha256);
+        }
     }
 
     private async Task<T> SendJsonAsync<T>(

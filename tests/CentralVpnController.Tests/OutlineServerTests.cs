@@ -4,6 +4,7 @@ using CentralVpnController.Application.Security;
 using CentralVpnController.Domain;
 using CentralVpnController.Infrastructure.Persistence;
 using CentralVpnController.Infrastructure.Expiration;
+using CentralVpnController.Infrastructure.Outline;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -44,6 +45,27 @@ public sealed class OutlineServerTests : IClassFixture<OutlineServerWebApplicati
         Assert.NotNull(server);
         Assert.NotEqual(credential, server!.ManagementApiKeyEncrypted);
         Assert.Equal(credential, _factory.Encryption.Decrypt(server.ManagementApiKeyEncrypted));
+    }
+
+    [Fact]
+    public async Task Registration_stores_normalized_certificate_pin_without_returning_it()
+    {
+        var client = _factory.CreateClientWithKey(await _factory.SeedApiKeyAsync());
+        const string pin = "cf:5f:ef:72:dc:b8:16:64:56:cb:41:18:ab:e5:de:15:75:fa:20:42:a2:ef:0e:9d:7a:c1:ce:c1:bf:68:d1:59";
+        var response = await client.PostAsJsonAsync("/api/outline-servers", new
+        {
+            name = "Pinned server",
+            serverUrl = "https://pinned-outline.test/management-path",
+            managementApiKey = "sensitive-outline-key",
+            certificateSha256 = pin
+        });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var responseBody = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("CertificateSha256", responseBody, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("sensitive-outline-key", responseBody, StringComparison.Ordinal);
+        var server = await _factory.FindServerAsync("Pinned server");
+        Assert.Equal(pin.Replace(":", string.Empty, StringComparison.Ordinal).ToUpperInvariant(), server!.CertificateSha256);
     }
 
     [Fact]
@@ -100,6 +122,25 @@ public sealed class OutlineServerTests : IClassFixture<OutlineServerWebApplicati
 
         var anonymous = _factory.CreateClient();
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/outline-servers")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Client_cors_allows_only_configured_development_origins()
+    {
+        var client = _factory.CreateClient();
+        using var allowed = new HttpRequestMessage(HttpMethod.Options, "/api/outline-servers");
+        allowed.Headers.Add("Origin", "http://localhost:5173");
+        allowed.Headers.Add("Access-Control-Request-Method", "GET");
+        allowed.Headers.Add("Access-Control-Request-Headers", "x-api-key");
+        using var allowedResponse = await client.SendAsync(allowed);
+
+        using var denied = new HttpRequestMessage(HttpMethod.Options, "/api/outline-servers");
+        denied.Headers.Add("Origin", "https://untrusted.example");
+        denied.Headers.Add("Access-Control-Request-Method", "GET");
+        using var deniedResponse = await client.SendAsync(denied);
+
+        Assert.Equal("http://localhost:5173", allowedResponse.Headers.GetValues("Access-Control-Allow-Origin").Single());
+        Assert.False(deniedResponse.Headers.Contains("Access-Control-Allow-Origin"));
     }
 
     [Fact]
