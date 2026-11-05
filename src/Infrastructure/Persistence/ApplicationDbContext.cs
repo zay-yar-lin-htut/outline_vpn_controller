@@ -59,10 +59,15 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
             entity.Property(x => x.AccessUrlEncrypted).HasMaxLength(4096).IsRequired();
             entity.Property(x => x.IsActive).IsRequired();
             entity.HasIndex(x => x.OutlineServerId);
+            entity.HasIndex(x => x.UserId);
             entity.HasIndex(x => new { x.OutlineServerId, x.OutlineAccessKeyId }).IsUnique();
             entity.HasOne(x => x.OutlineServer)
                 .WithMany(x => x.AccessKeys)
                 .HasForeignKey(x => x.OutlineServerId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.User)
+                .WithMany(x => x.OutlineAccessKeys)
+                .HasForeignKey(x => x.UserId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
 

@@ -4,7 +4,11 @@ public sealed class OutlineAccessKey : BaseEntity
 {
     public Guid OutlineServerId { get; set; }
 
+    public Guid? UserId { get; set; }
+
     public OutlineServer OutlineServer { get; set; } = null!;
+
+    public User? User { get; set; }
 
     public string OutlineAccessKeyId { get; set; } = string.Empty;
 

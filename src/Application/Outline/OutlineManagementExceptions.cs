@@ -9,6 +9,9 @@ public sealed class OutlineServerInactiveException(Guid serverId)
 public sealed class OutlineCredentialException(Guid serverId, Exception? innerException = null)
     : Exception($"The Outline credential for server '{serverId}' could not be used.", innerException);
 
+public sealed class OutlineAccessKeySecretException(Guid accessKeyId, Exception? innerException = null)
+    : Exception($"The stored access key secret for '{accessKeyId}' could not be used.", innerException);
+
 public enum OutlineApiFailureCategory
 {
     Authentication,

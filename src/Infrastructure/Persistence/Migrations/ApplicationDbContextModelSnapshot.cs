@@ -91,9 +91,14 @@ namespace CentralVpnController.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("datetime(6)");
 
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("char(36)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("OutlineServerId");
+
+                    b.HasIndex("UserId");
 
                     b.HasIndex("OutlineServerId", "OutlineAccessKeyId")
                         .IsUnique();
@@ -215,7 +220,14 @@ namespace CentralVpnController.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("CentralVpnController.Domain.User", "User")
+                        .WithMany("OutlineAccessKeys")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("OutlineServer");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("CentralVpnController.Domain.UserApiKey", b =>
@@ -249,6 +261,8 @@ namespace CentralVpnController.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("CentralVpnController.Domain.User", b =>
                 {
+                    b.Navigation("OutlineAccessKeys");
+
                     b.Navigation("UserApiKeys");
                 });
 #pragma warning restore 612, 618

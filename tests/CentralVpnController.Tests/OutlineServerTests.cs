@@ -295,16 +295,28 @@ public sealed class OutlineServerWebApplicationFactory : WebApplicationFactory<P
         return await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>()
             .OutlineAccessKeys.AsNoTracking().SingleOrDefaultAsync(key => key.Id == id);
     }
+
+    public async Task SetUserActiveAsync(Guid id, bool isActive)
+    {
+        using var scope = Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var user = await db.Users.SingleAsync(x => x.Id == id);
+        user.IsActive = isActive;
+        await db.SaveChangesAsync();
+    }
 }
 
 public sealed class StaticOutlineHandler : HttpMessageHandler
 {
     public static string? LastAuthorization { get; private set; }
 
+    public static int RequestCount { get; private set; }
+
     protected override Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
         CancellationToken cancellationToken)
     {
+        RequestCount++;
         LastAuthorization = request.Headers.Authorization?.ToString();
 
         if (request.RequestUri?.AbsolutePath.EndsWith("/access-keys", StringComparison.Ordinal) == true)

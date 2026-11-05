@@ -9,4 +9,6 @@ public sealed class User : BaseEntity
     public bool IsActive { get; set; } = true;
 
     public ICollection<UserApiKey> UserApiKeys { get; set; } = new List<UserApiKey>();
+
+    public ICollection<OutlineAccessKey> OutlineAccessKeys { get; set; } = new List<OutlineAccessKey>();
 }

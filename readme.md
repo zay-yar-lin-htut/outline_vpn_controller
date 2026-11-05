@@ -1,6 +1,6 @@
 # Central VPN Controller
 
-Phase 6 foundation for a .NET 8 modular monolith that stores registered Outline VPN servers and centrally manages encrypted Outline Access Keys through the official Outline Management API.
+Phase 7 foundation for a .NET 8 modular monolith that stores registered Outline VPN servers, centrally manages encrypted Outline Access Keys, and maps those keys to Central API Users.
 
 ## Requirements
 
@@ -35,7 +35,7 @@ The API endpoints are `GET /health` and `GET /health/database`. The database end
 
 ## EF Core migrations
 
-Database schema changes are managed with EF Core migrations. Phase 2 created the foundation tables, Phase 4 added the normalized unique Outline server URL, and Phase 6 adds centrally managed Outline Access Keys.
+Database schema changes are managed with EF Core migrations. Phase 2 created the foundation tables, Phase 4 added the normalized unique Outline server URL, Phase 6 added centrally managed Outline Access Keys, and Phase 7 adds nullable User ownership for existing-key compatibility.
 
 Create a migration:
 
@@ -113,3 +113,18 @@ DELETE /api/outline-servers/{serverId}/access-keys/{id}
 ```
 
 Access URLs are encrypted at rest with the existing AES-256-GCM service. Revocation marks the local record inactive and does not return its access URL. User mapping, expiration, bandwidth limits, and usage tracking are not implemented.
+
+## User APIs and Access Key mapping
+
+All User and mapping endpoints require the Central Management API `X-API-Key`:
+
+```text
+POST /api/users
+GET /api/users
+GET /api/users/{id}
+POST /api/users/{userId}/access-keys/{accessKeyId}
+GET /api/users/{userId}/access-keys
+DELETE /api/users/{userId}/access-keys/{accessKeyId}
+```
+
+Assignment changes only local ownership and never creates or moves an Outline Access Key. Unassignment clears `UserId` without revoking the remote key. The nullable ownership column preserves legacy Phase 6 keys as unassigned until explicitly mapped.

@@ -262,7 +262,7 @@ public sealed class OutlineServersController : ControllerBase
         {
             return Ok(keys.Select(x => ToAccessKeyResponse(x)).ToList());
         }
-        catch (OutlineCredentialException)
+        catch (OutlineAccessKeySecretException)
         {
             return StatusCode(StatusCodes.Status502BadGateway, new { error = "An access key credential could not be used." });
         }
@@ -285,7 +285,7 @@ public sealed class OutlineServersController : ControllerBase
         {
             return Ok(ToAccessKeyResponse(key));
         }
-        catch (OutlineCredentialException)
+        catch (OutlineAccessKeySecretException)
         {
             return StatusCode(StatusCodes.Status502BadGateway, new { error = "The access key credential could not be used." });
         }
@@ -339,6 +339,7 @@ public sealed class OutlineServersController : ControllerBase
         }
 
         key.IsActive = false;
+        key.UserId = null;
         await _db.SaveChangesAsync(cancellationToken);
         return NoContent();
     }
@@ -420,7 +421,7 @@ public sealed class OutlineServersController : ControllerBase
         }
         catch (Exception exception) when (exception is CryptographicException or InvalidOperationException or ArgumentException)
         {
-            throw new OutlineCredentialException(key.OutlineServerId, exception);
+            throw new OutlineAccessKeySecretException(key.Id, exception);
         }
     }
 }
