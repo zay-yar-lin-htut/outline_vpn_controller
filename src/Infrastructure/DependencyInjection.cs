@@ -20,6 +20,8 @@ public static class DependencyInjection
             options.UseMySql(connectionString, new MySqlServerVersion(new Version(8, 0, 0))));
 
         services.AddSingleton<IApiKeySecretService, ApiKeySecretService>();
+        services.AddSingleton<ISecretEncryptionService>(serviceProvider =>
+            new AesGcmSecretEncryptionService(configuration["Security:SecretEncryptionKey"]));
 
         return services;
     }

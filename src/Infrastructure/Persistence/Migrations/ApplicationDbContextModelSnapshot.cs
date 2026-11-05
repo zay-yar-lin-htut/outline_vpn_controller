@@ -80,6 +80,11 @@ namespace CentralVpnController.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("varchar(200)");
 
+                    b.Property<string>("NormalizedServerUrl")
+                        .IsRequired()
+                        .HasMaxLength(700)
+                        .HasColumnType("varchar(700)");
+
                     b.Property<string>("ServerUrl")
                         .IsRequired()
                         .HasMaxLength(2048)
@@ -93,6 +98,9 @@ namespace CentralVpnController.Infrastructure.Persistence.Migrations
                     b.HasIndex("IsActive");
 
                     b.HasIndex("Name");
+
+                    b.HasIndex("NormalizedServerUrl")
+                        .IsUnique();
 
                     b.ToTable("OutlineServers");
                 });

@@ -1,6 +1,6 @@
 # Central VPN Controller
 
-Phase 2 database foundation for a .NET 8 modular monolith that will manage multiple Outline VPN servers in later phases.
+Phase 4 foundation for a .NET 8 modular monolith that stores and manages registered Outline VPN server metadata. The Outline Management API client remains out of scope.
 
 ## Requirements
 
@@ -16,13 +16,13 @@ Phase 2 database foundation for a .NET 8 modular monolith that will manage multi
 
 ## Run with Docker Compose
 
-Copy `.env.example` to `.env`, replace the placeholder password, then run:
+Copy `.env.example` to `.env`, replace the database password and `SECRET_ENCRYPTION_KEY` placeholder, then run:
 
 ```bash
 docker compose up --build
 ```
 
-The API is available at `http://localhost:8080/health`; MySQL is available on the configured host port.
+The API is available at `http://localhost:8080/health`; MySQL is available on the configured host port. If host port 3306 is occupied, set `MYSQL_PORT` to another local port; the internal API connection remains `mysql:3306`.
 
 ## Build and test
 
@@ -35,7 +35,7 @@ The API endpoints are `GET /health` and `GET /health/database`. The database end
 
 ## EF Core migrations
 
-Database schema changes are managed with EF Core migrations. The initial Phase 2 migration creates the foundation tables for users, management API keys, Outline servers, and user/API-key relationships.
+Database schema changes are managed with EF Core migrations. Phase 2 created the foundation tables and Phase 4 adds the normalized unique Outline server URL.
 
 Create a migration:
 
@@ -63,3 +63,18 @@ dotnet ef migrations list \
 ```
 
 For Docker Compose, start the stack first, then run the migration command with `ConnectionStrings__DefaultConnection` pointing to the published MySQL host port. The application does not call `EnsureCreated`; schema creation is controlled by migrations.
+
+## Outline server metadata APIs
+
+All Outline server endpoints require the Phase 3 `X-API-Key` Management API Key. Registration stores the Outline Management API credential encrypted with AES-256-GCM using `Security:SecretEncryptionKey` / `SECRET_ENCRYPTION_KEY`; the credential is never returned.
+
+```text
+POST /api/outline-servers
+GET /api/outline-servers
+GET /api/outline-servers/{id}
+PUT /api/outline-servers/{id}/credential
+POST /api/outline-servers/{id}/deactivate
+POST /api/outline-servers/{id}/activate
+```
+
+Registration requires an absolute HTTPS `serverUrl`. These endpoints store metadata only and do not contact an Outline server. The Outline Management API integration is planned for a later phase.

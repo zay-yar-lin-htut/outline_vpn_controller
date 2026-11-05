@@ -6,6 +6,8 @@ public sealed class OutlineServer : BaseEntity
 
     public string ServerUrl { get; set; } = string.Empty;
 
+    public string NormalizedServerUrl { get; set; } = string.Empty;
+
     public string ManagementApiKeyEncrypted { get; set; } = string.Empty;
 
     public bool IsActive { get; set; } = true;
