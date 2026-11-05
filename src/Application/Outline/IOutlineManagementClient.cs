@@ -24,4 +24,15 @@ public interface IOutlineManagementClient
         Guid serverId,
         string outlineAccessKeyId,
         CancellationToken cancellationToken = default);
+
+    Task SetAccessKeyDataLimitAsync(
+        Guid serverId,
+        string outlineAccessKeyId,
+        long limitBytes,
+        CancellationToken cancellationToken = default);
+
+    Task RemoveAccessKeyDataLimitAsync(
+        Guid serverId,
+        string outlineAccessKeyId,
+        CancellationToken cancellationToken = default);
 }

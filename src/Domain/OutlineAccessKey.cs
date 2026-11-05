@@ -19,4 +19,6 @@ public sealed class OutlineAccessKey : BaseEntity
     public bool IsActive { get; set; } = true;
 
     public DateTime? ExpiresAt { get; set; }
+
+    public long? DataLimitBytes { get; set; }
 }

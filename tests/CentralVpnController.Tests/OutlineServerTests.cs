@@ -323,22 +323,42 @@ public sealed class StaticOutlineHandler : HttpMessageHandler
 {
     public static string? LastAuthorization { get; private set; }
 
+    public static string? LastDataLimitBody { get; private set; }
+
+    public static string? LastDataLimitPath { get; private set; }
+
+    public static string? LastCreateBody { get; private set; }
+
+    public static bool ReturnDataLimitFailure { get; set; }
+
     public static int RequestCount { get; private set; }
 
     public static bool ReturnNotFoundForDeletes { get; set; }
 
-    protected override Task<HttpResponseMessage> SendAsync(
+    protected override async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
         CancellationToken cancellationToken)
     {
         RequestCount++;
         LastAuthorization = request.Headers.Authorization?.ToString();
 
+        if (request.RequestUri?.AbsolutePath.EndsWith("/data-limit", StringComparison.Ordinal) == true)
+        {
+            LastDataLimitPath = request.RequestUri.AbsolutePath;
+            LastDataLimitBody = request.Content is null
+                ? null
+                : await request.Content.ReadAsStringAsync(cancellationToken);
+            return new HttpResponseMessage(ReturnDataLimitFailure ? HttpStatusCode.BadGateway : HttpStatusCode.NoContent);
+        }
+
         if (request.RequestUri?.AbsolutePath.EndsWith("/access-keys", StringComparison.Ordinal) == true)
         {
             if (request.Method == HttpMethod.Post)
             {
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Created)
+                LastCreateBody = request.Content is null
+                    ? null
+                    : await request.Content.ReadAsStringAsync(cancellationToken);
+                return new HttpResponseMessage(HttpStatusCode.Created)
                 {
                     Content = JsonContent.Create(new
                     {
@@ -349,16 +369,16 @@ public sealed class StaticOutlineHandler : HttpMessageHandler
                         method = "chacha20-ietf-poly1305",
                         accessUrl = "ss://sensitive-access-url"
                     })
-                });
+                };
             }
 
             if (request.Method == HttpMethod.Delete)
             {
-                return Task.FromResult(new HttpResponseMessage(
-                    ReturnNotFoundForDeletes ? HttpStatusCode.NotFound : HttpStatusCode.NoContent));
+                return new HttpResponseMessage(
+                    ReturnNotFoundForDeletes ? HttpStatusCode.NotFound : HttpStatusCode.NoContent);
             }
 
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = JsonContent.Create(new
                 {
@@ -367,24 +387,24 @@ public sealed class StaticOutlineHandler : HttpMessageHandler
                         new { id = "remote-access-key", name = "Remote Access Key", accessUrl = "ss://sensitive-access-url" }
                     }
                 })
-            });
+            };
         }
 
         if (request.RequestUri?.AbsolutePath.Contains("/access-keys/", StringComparison.Ordinal) == true)
         {
             if (request.Method == HttpMethod.Delete)
             {
-                return Task.FromResult(new HttpResponseMessage(
-                    ReturnNotFoundForDeletes ? HttpStatusCode.NotFound : HttpStatusCode.NoContent));
+                return new HttpResponseMessage(
+                    ReturnNotFoundForDeletes ? HttpStatusCode.NotFound : HttpStatusCode.NoContent);
             }
 
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = JsonContent.Create(new { id = "remote-access-key", name = "Remote Access Key", accessUrl = "ss://sensitive-access-url" })
-            });
+            };
         }
 
-        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        return new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = JsonContent.Create(new
             {
@@ -394,6 +414,6 @@ public sealed class StaticOutlineHandler : HttpMessageHandler
                 createdTimestampMs = 123L,
                 version = "test"
             })
-        });
+        };
     }
 }

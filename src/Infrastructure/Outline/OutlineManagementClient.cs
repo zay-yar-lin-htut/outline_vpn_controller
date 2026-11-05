@@ -155,6 +155,42 @@ public sealed class OutlineManagementClient : IOutlineManagementClient
         await SendNoContentAsync(serverId, "delete access key", httpRequest, cancellationToken);
     }
 
+    public async Task SetAccessKeyDataLimitAsync(
+        Guid serverId,
+        string outlineAccessKeyId,
+        long limitBytes,
+        CancellationToken cancellationToken = default)
+    {
+        if (limitBytes <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(limitBytes), "The data limit must be positive.");
+        }
+
+        using var httpRequest = await CreateAuthenticatedRequestAsync(
+            serverId,
+            HttpMethod.Put,
+            $"access-keys/{Uri.EscapeDataString(outlineAccessKeyId)}/data-limit",
+            cancellationToken);
+        httpRequest.Content = JsonContent.Create(new
+        {
+            limit = new { bytes = limitBytes }
+        });
+        await SendNoContentAsync(serverId, "set access key data limit", httpRequest, cancellationToken);
+    }
+
+    public async Task RemoveAccessKeyDataLimitAsync(
+        Guid serverId,
+        string outlineAccessKeyId,
+        CancellationToken cancellationToken = default)
+    {
+        using var httpRequest = await CreateAuthenticatedRequestAsync(
+            serverId,
+            HttpMethod.Delete,
+            $"access-keys/{Uri.EscapeDataString(outlineAccessKeyId)}/data-limit",
+            cancellationToken);
+        await SendNoContentAsync(serverId, "remove access key data limit", httpRequest, cancellationToken);
+    }
+
     private async Task<OutlineAccessKeyDto> SendAccessKeyRequestAsync(
         Guid serverId,
         HttpMethod method,

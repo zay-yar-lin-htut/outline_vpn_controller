@@ -186,12 +186,21 @@ public sealed class OutlineServersController : ControllerBase
             return BadRequest(new { error = expirationError });
         }
 
+        if (!TryValidateDataLimit(request.DataLimitBytes, out var dataLimitError))
+        {
+            return BadRequest(new { error = dataLimitError });
+        }
+
         OutlineAccessKeyDto remote;
         try
         {
             remote = await _outlineClient.CreateAccessKeyAsync(
                 serverId,
-                new OutlineAccessKeyCreateRequest(request.Name.Trim()),
+                new OutlineAccessKeyCreateRequest(
+                    request.Name.Trim(),
+                    request.DataLimitBytes.HasValue
+                        ? new OutlineDataLimitRequest(request.DataLimitBytes.Value)
+                        : null),
                 cancellationToken);
         }
         catch (Exception exception) when (exception is OutlineServerNotFoundException or OutlineServerInactiveException)
@@ -222,7 +231,8 @@ public sealed class OutlineServersController : ControllerBase
             OutlineAccessKeyId = remote.Id,
             Name = request.Name.Trim(),
             IsActive = true,
-            ExpiresAt = expiresAt
+            ExpiresAt = expiresAt,
+            DataLimitBytes = request.DataLimitBytes
         };
 
         try
@@ -334,6 +344,78 @@ public sealed class OutlineServersController : ControllerBase
         return Ok(ToAccessKeyResponse(key));
     }
 
+    [HttpPut("{serverId:guid}/access-keys/{id:guid}/data-limit")]
+    public async Task<ActionResult<OutlineAccessKeyResponse>> UpdateAccessKeyDataLimit(
+        Guid serverId,
+        Guid id,
+        UpdateAccessKeyDataLimitRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!TryValidateDataLimit(request.DataLimitBytes, out var dataLimitError))
+        {
+            return BadRequest(new { error = dataLimitError });
+        }
+
+        var key = await _db.OutlineAccessKeys
+            .SingleOrDefaultAsync(x => x.Id == id && x.OutlineServerId == serverId, cancellationToken);
+        if (key is null)
+        {
+            return NotFound();
+        }
+
+        if (!IsEffectivelyActive(key))
+        {
+            return Conflict(new { error = "An inactive or expired access key cannot be changed." });
+        }
+
+        try
+        {
+            if (request.DataLimitBytes.HasValue)
+            {
+                await _outlineClient.SetAccessKeyDataLimitAsync(
+                    serverId,
+                    key.OutlineAccessKeyId,
+                    request.DataLimitBytes.Value,
+                    cancellationToken);
+            }
+            else
+            {
+                await _outlineClient.RemoveAccessKeyDataLimitAsync(
+                    serverId,
+                    key.OutlineAccessKeyId,
+                    cancellationToken);
+            }
+        }
+        catch (OutlineServerNotFoundException)
+        {
+            return NotFound();
+        }
+        catch (OutlineServerInactiveException)
+        {
+            return Conflict(new { error = "The registered Outline server is inactive." });
+        }
+        catch (OutlineCredentialException)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, new { error = "The Outline server credential could not be used." });
+        }
+        catch (OutlineNetworkException)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "The Outline server could not be reached." });
+        }
+        catch (OutlineApiException exception) when (exception.StatusCode == StatusCodes.Status404NotFound)
+        {
+            return NotFound();
+        }
+        catch (OutlineApiException)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, new { error = "The Outline server rejected the data limit request." });
+        }
+
+        key.DataLimitBytes = request.DataLimitBytes;
+        await _db.SaveChangesAsync(cancellationToken);
+        return Ok(ToAccessKeyResponse(key));
+    }
+
     [HttpDelete("{serverId:guid}/access-keys/{id:guid}")]
     public async Task<IActionResult> DeleteAccessKey(
         Guid serverId,
@@ -421,6 +503,18 @@ public sealed class OutlineServersController : ControllerBase
         return true;
     }
 
+    private static bool TryValidateDataLimit(long? value, out string? error)
+    {
+        if (value is <= 0)
+        {
+            error = "DataLimitBytes must be a positive integer or null.";
+            return false;
+        }
+
+        error = null;
+        return true;
+    }
+
     private static bool TryNormalizeHttpsUrl(
         string? value,
         out string serverUrl,
@@ -454,7 +548,7 @@ public sealed class OutlineServersController : ControllerBase
         var accessUrl = isActive
             ? knownAccessUrl ?? DecryptAccessUrl(key)
             : null;
-        return new(key.Id, key.OutlineServerId, key.OutlineAccessKeyId, key.Name, accessUrl, isActive, key.ExpiresAt, key.CreatedAt, key.UpdatedAt);
+        return new(key.Id, key.OutlineServerId, key.OutlineAccessKeyId, key.Name, accessUrl, isActive, key.ExpiresAt, key.DataLimitBytes, key.CreatedAt, key.UpdatedAt);
     }
 
     private bool IsEffectivelyActive(OutlineAccessKey key) =>
@@ -505,9 +599,14 @@ public sealed record RegisterOutlineServerRequest(
 
 public sealed record UpdateOutlineCredentialRequest(string? ManagementApiKey);
 
-public sealed record CreateAccessKeyRequest(string? Name, DateTimeOffset? ExpiresAt = null);
+public sealed record CreateAccessKeyRequest(
+    string? Name,
+    DateTimeOffset? ExpiresAt = null,
+    long? DataLimitBytes = null);
 
 public sealed record UpdateAccessKeyExpirationRequest(DateTimeOffset? ExpiresAt);
+
+public sealed record UpdateAccessKeyDataLimitRequest(long? DataLimitBytes);
 
 public sealed record OutlineServerResponse(
     Guid Id,
@@ -525,5 +624,6 @@ public sealed record OutlineAccessKeyResponse(
     string? AccessUrl,
     bool IsActive,
     DateTime? ExpiresAt,
+    long? DataLimitBytes,
     DateTime CreatedAt,
     DateTime UpdatedAt);

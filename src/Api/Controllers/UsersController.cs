@@ -207,7 +207,7 @@ public sealed class UsersController : ControllerBase
     {
         var isActive = IsEffectivelyActive(key);
         var accessUrl = isActive ? DecryptAccessUrl(key) : null;
-        return new(key.Id, key.OutlineServerId, key.OutlineAccessKeyId, key.Name, accessUrl, isActive, key.ExpiresAt, key.CreatedAt, key.UpdatedAt);
+        return new(key.Id, key.OutlineServerId, key.OutlineAccessKeyId, key.Name, accessUrl, isActive, key.ExpiresAt, key.DataLimitBytes, key.CreatedAt, key.UpdatedAt);
     }
 
     private bool IsEffectivelyActive(OutlineAccessKey key) =>

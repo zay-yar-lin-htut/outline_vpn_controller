@@ -138,3 +138,13 @@ PUT /api/outline-servers/{serverId}/access-keys/{id}/expiration
 ```
 
 The Central API reports expired keys as inactive until the hosted expiration worker revokes them from Outline. The worker polls active expired keys in bounded batches, treats remote `404` as already revoked, and retries other failures on a later cycle. Its interval is configured through `Expiration:PollingIntervalSeconds` or the environment variable `EXPIRATION__POLLINGINTERVALSECONDS`.
+
+## Access Key bandwidth limits
+
+Access Keys optionally support a positive byte limit through creation and:
+
+```text
+PUT /api/outline-servers/{serverId}/access-keys/{id}/data-limit
+```
+
+`dataLimitBytes: null` removes the limit. The Central API synchronizes the setting with Outline using its authenticated data-limit endpoints, updates local state only after remote success, and exposes the configured numeric byte value in safe Access Key responses. Usage tracking is not implemented.

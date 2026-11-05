@@ -117,5 +117,11 @@ public sealed class AccessKeyConsistencyTests
             CompensatedId = outlineAccessKeyId;
             return Task.CompletedTask;
         }
+
+        public Task SetAccessKeyDataLimitAsync(Guid serverId, string outlineAccessKeyId, long limitBytes, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task RemoveAccessKeyDataLimitAsync(Guid serverId, string outlineAccessKeyId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
     }
 }

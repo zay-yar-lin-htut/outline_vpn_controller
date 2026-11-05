@@ -59,6 +59,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
             entity.Property(x => x.AccessUrlEncrypted).HasMaxLength(4096).IsRequired();
             entity.Property(x => x.IsActive).IsRequired();
             entity.Property(x => x.ExpiresAt).HasColumnType("datetime(6)");
+            entity.Property(x => x.DataLimitBytes).HasColumnType("bigint");
             entity.HasIndex(x => x.OutlineServerId);
             entity.HasIndex(x => x.UserId);
             entity.HasIndex(x => new { x.IsActive, x.ExpiresAt });

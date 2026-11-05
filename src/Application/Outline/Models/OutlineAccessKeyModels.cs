@@ -3,7 +3,12 @@ using System.Text.Json.Serialization;
 namespace CentralVpnController.Application.Outline.Models;
 
 public sealed record OutlineAccessKeyCreateRequest(
-    [property: JsonPropertyName("name")] string? Name);
+    [property: JsonPropertyName("name")] string? Name,
+    [property: JsonPropertyName("limit")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OutlineDataLimitRequest? Limit = null);
+
+public sealed record OutlineDataLimitRequest(
+    [property: JsonPropertyName("bytes")] long Bytes);
 
 public sealed record OutlineAccessKeyDto(
     [property: JsonPropertyName("id")] string Id,
