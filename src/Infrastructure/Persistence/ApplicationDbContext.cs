@@ -1,8 +1,118 @@
+using CentralVpnController.Domain;
 using Microsoft.EntityFrameworkCore;
 
 namespace CentralVpnController.Infrastructure.Persistence;
 
-/// <summary>
-/// EF Core database boundary. Business entities and migrations will be added in later phases.
-/// </summary>
-public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options) : DbContext(options);
+public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options) : DbContext(options)
+{
+    public DbSet<User> Users => Set<User>();
+
+    public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
+
+    public DbSet<OutlineServer> OutlineServers => Set<OutlineServer>();
+
+    public DbSet<UserApiKey> UserApiKeys => Set<UserApiKey>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<User>(entity =>
+        {
+            ConfigureBaseEntity(entity);
+            entity.Property(x => x.ExternalId).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.DisplayName).HasMaxLength(200);
+            entity.Property(x => x.IsActive).IsRequired();
+            entity.HasIndex(x => x.ExternalId).IsUnique();
+            entity.HasIndex(x => x.IsActive);
+        });
+
+        modelBuilder.Entity<ApiKey>(entity =>
+        {
+            ConfigureBaseEntity(entity);
+            entity.Property(x => x.Name).HasMaxLength(100).IsRequired();
+            entity.Property(x => x.KeyHash).HasMaxLength(512).IsRequired();
+            entity.Property(x => x.IsActive).IsRequired();
+            entity.Property(x => x.LastUsedAt).HasColumnType("datetime(6)");
+            entity.HasIndex(x => x.KeyHash).IsUnique();
+            entity.HasIndex(x => x.IsActive);
+        });
+
+        modelBuilder.Entity<OutlineServer>(entity =>
+        {
+            ConfigureBaseEntity(entity);
+            entity.Property(x => x.Name).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.ServerUrl).HasMaxLength(2048).IsRequired();
+            entity.Property(x => x.ManagementApiKeyEncrypted).HasMaxLength(4096).IsRequired();
+            entity.Property(x => x.IsActive).IsRequired();
+            entity.HasIndex(x => x.Name);
+            entity.HasIndex(x => x.IsActive);
+        });
+
+        modelBuilder.Entity<UserApiKey>(entity =>
+        {
+            ConfigureBaseEntity(entity);
+            entity.HasIndex(x => new { x.UserId, x.ApiKeyId }).IsUnique();
+            entity.HasIndex(x => x.ApiKeyId);
+
+            entity.HasOne(x => x.User)
+                .WithMany(x => x.UserApiKeys)
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.ApiKey)
+                .WithMany(x => x.UserApiKeys)
+                .HasForeignKey(x => x.ApiKeyId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        base.OnModelCreating(modelBuilder);
+    }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        ApplyAuditTimestamps();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(
+        bool acceptAllChangesOnSuccess,
+        CancellationToken cancellationToken = default)
+    {
+        ApplyAuditTimestamps();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    private static void ConfigureBaseEntity<TEntity>(Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<TEntity> entity)
+        where TEntity : BaseEntity
+    {
+        entity.HasKey(x => x.Id);
+        entity.Property(x => x.Id)
+            .HasColumnType("char(36)")
+            .ValueGeneratedNever();
+        entity.Property(x => x.CreatedAt).HasColumnType("datetime(6)").IsRequired();
+        entity.Property(x => x.UpdatedAt).HasColumnType("datetime(6)").IsRequired();
+    }
+
+    private void ApplyAuditTimestamps()
+    {
+        var now = DateTime.UtcNow;
+
+        foreach (var entry in ChangeTracker.Entries<BaseEntity>())
+        {
+            if (entry.State == EntityState.Added)
+            {
+                if (entry.Entity.Id == Guid.Empty)
+                {
+                    entry.Entity.Id = Guid.NewGuid();
+                }
+
+                entry.Entity.CreatedAt = now;
+                entry.Entity.UpdatedAt = now;
+            }
+            else if (entry.State == EntityState.Modified)
+            {
+                entry.Property(x => x.CreatedAt).IsModified = false;
+                entry.Entity.UpdatedAt = now;
+            }
+        }
+    }
+}

@@ -1,6 +1,6 @@
 # Central VPN Controller
 
-Phase 1 foundation for a .NET 8 modular monolith that will manage multiple Outline VPN servers in later phases.
+Phase 2 database foundation for a .NET 8 modular monolith that will manage multiple Outline VPN servers in later phases.
 
 ## Requirements
 
@@ -32,3 +32,34 @@ dotnet test CentralVpnController.slnx
 ```
 
 The API endpoints are `GET /health` and `GET /health/database`. The database endpoint performs a real EF Core connectivity check and returns HTTP 200 when MySQL is reachable.
+
+## EF Core migrations
+
+Database schema changes are managed with EF Core migrations. The initial Phase 2 migration creates the foundation tables for users, management API keys, Outline servers, and user/API-key relationships.
+
+Create a migration:
+
+```bash
+dotnet ef migrations add <MigrationName> \
+  --project src/Infrastructure/CentralVpnController.Infrastructure.csproj \
+  --startup-project src/Api/CentralVpnController.Api.csproj \
+  --output-dir Persistence/Migrations
+```
+
+Apply migrations to the configured MySQL database:
+
+```bash
+dotnet ef database update \
+  --project src/Infrastructure/CentralVpnController.Infrastructure.csproj \
+  --startup-project src/Api/CentralVpnController.Api.csproj
+```
+
+Check migration status:
+
+```bash
+dotnet ef migrations list \
+  --project src/Infrastructure/CentralVpnController.Infrastructure.csproj \
+  --startup-project src/Api/CentralVpnController.Api.csproj
+```
+
+For Docker Compose, start the stack first, then run the migration command with `ConnectionStrings__DefaultConnection` pointing to the published MySQL host port. The application does not call `EnsureCreated`; schema creation is controlled by migrations.
