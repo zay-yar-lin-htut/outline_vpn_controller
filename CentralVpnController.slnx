@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="src/Api/CentralVpnController.Api.csproj" />
+  <Project Path="src/Application/CentralVpnController.Application.csproj" />
+  <Project Path="src/Domain/CentralVpnController.Domain.csproj" />
+  <Project Path="src/Infrastructure/CentralVpnController.Infrastructure.csproj" />
+  <Project Path="tests/CentralVpnController.Tests/CentralVpnController.Tests.csproj" />
+</Solution>
