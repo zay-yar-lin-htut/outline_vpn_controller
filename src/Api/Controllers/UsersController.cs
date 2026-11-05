@@ -17,11 +17,13 @@ public sealed class UsersController : ControllerBase
 {
     private readonly ApplicationDbContext _db;
     private readonly ISecretEncryptionService _encryption;
+    private readonly TimeProvider _timeProvider;
 
-    public UsersController(ApplicationDbContext db, ISecretEncryptionService encryption)
+    public UsersController(ApplicationDbContext db, ISecretEncryptionService encryption, TimeProvider timeProvider)
     {
         _db = db;
         _encryption = encryption;
+        _timeProvider = timeProvider;
     }
 
     [HttpPost]
@@ -111,7 +113,7 @@ public sealed class UsersController : ControllerBase
             return NotFound();
         }
 
-        if (!accessKey.IsActive)
+        if (!IsEffectivelyActive(accessKey))
         {
             return Conflict(new { error = "An inactive access key cannot be assigned." });
         }
@@ -203,9 +205,13 @@ public sealed class UsersController : ControllerBase
 
     private OutlineAccessKeyResponse ToAccessKeyResponse(OutlineAccessKey key)
     {
-        var accessUrl = key.IsActive ? DecryptAccessUrl(key) : null;
-        return new(key.Id, key.OutlineServerId, key.OutlineAccessKeyId, key.Name, accessUrl, key.IsActive, key.CreatedAt, key.UpdatedAt);
+        var isActive = IsEffectivelyActive(key);
+        var accessUrl = isActive ? DecryptAccessUrl(key) : null;
+        return new(key.Id, key.OutlineServerId, key.OutlineAccessKeyId, key.Name, accessUrl, isActive, key.ExpiresAt, key.CreatedAt, key.UpdatedAt);
     }
+
+    private bool IsEffectivelyActive(OutlineAccessKey key) =>
+        key.IsActive && (!key.ExpiresAt.HasValue || key.ExpiresAt.Value > _timeProvider.GetUtcNow().UtcDateTime);
 
     private string DecryptAccessUrl(OutlineAccessKey key)
     {

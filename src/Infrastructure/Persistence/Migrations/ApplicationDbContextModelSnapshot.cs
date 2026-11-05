@@ -72,6 +72,9 @@ namespace CentralVpnController.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime(6)");
 
+                    b.Property<DateTime?>("ExpiresAt")
+                        .HasColumnType("datetime(6)");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("tinyint(1)");
 
@@ -99,6 +102,8 @@ namespace CentralVpnController.Infrastructure.Persistence.Migrations
                     b.HasIndex("OutlineServerId");
 
                     b.HasIndex("UserId");
+
+                    b.HasIndex("IsActive", "ExpiresAt");
 
                     b.HasIndex("OutlineServerId", "OutlineAccessKeyId")
                         .IsUnique();

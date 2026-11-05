@@ -6,6 +6,7 @@ using CentralVpnController.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using CentralVpnController.Infrastructure.Expiration;
 
 namespace CentralVpnController.Infrastructure;
 
@@ -31,6 +32,10 @@ public static class DependencyInjection
                 new System.Net.Http.Headers.MediaTypeWithQualityHeaderValue("application/json"));
         });
         services.AddScoped<IOutlineManagementClient, OutlineManagementClient>();
+        services.AddSingleton(TimeProvider.System);
+        services.Configure<AccessKeyExpirationOptions>(configuration.GetSection(AccessKeyExpirationOptions.SectionName));
+        services.AddSingleton<AccessKeyExpirationService>();
+        services.AddHostedService(serviceProvider => serviceProvider.GetRequiredService<AccessKeyExpirationService>());
 
         return services;
     }

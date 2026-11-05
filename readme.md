@@ -128,3 +128,13 @@ DELETE /api/users/{userId}/access-keys/{accessKeyId}
 ```
 
 Assignment changes only local ownership and never creates or moves an Outline Access Key. Unassignment clears `UserId` without revoking the remote key. The nullable ownership column preserves legacy Phase 6 keys as unassigned until explicitly mapped.
+
+## Access Key expiration
+
+Access Key creation accepts an optional future UTC `expiresAt`, and expiration can be changed or removed through:
+
+```text
+PUT /api/outline-servers/{serverId}/access-keys/{id}/expiration
+```
+
+The Central API reports expired keys as inactive until the hosted expiration worker revokes them from Outline. The worker polls active expired keys in bounded batches, treats remote `404` as already revoked, and retries other failures on a later cycle. Its interval is configured through `Expiration:PollingIntervalSeconds` or the environment variable `EXPIRATION__POLLINGINTERVALSECONDS`.

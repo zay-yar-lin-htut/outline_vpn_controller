@@ -21,17 +21,20 @@ public sealed class OutlineServersController : ControllerBase
     private readonly ISecretEncryptionService _encryption;
     private readonly IOutlineManagementClient _outlineClient;
     private readonly ILogger<OutlineServersController> _logger;
+    private readonly TimeProvider _timeProvider;
 
     public OutlineServersController(
         ApplicationDbContext db,
         ISecretEncryptionService encryption,
         IOutlineManagementClient outlineClient,
-        ILogger<OutlineServersController> logger)
+        ILogger<OutlineServersController> logger,
+        TimeProvider? timeProvider = null)
     {
         _db = db;
         _encryption = encryption;
         _outlineClient = outlineClient;
         _logger = logger;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     [HttpPost]
@@ -178,6 +181,11 @@ public sealed class OutlineServersController : ControllerBase
             return BadRequest(new { error = "Name is required and must be 200 characters or fewer." });
         }
 
+        if (!TryNormalizeExpiration(request.ExpiresAt, out var expiresAt, out var expirationError))
+        {
+            return BadRequest(new { error = expirationError });
+        }
+
         OutlineAccessKeyDto remote;
         try
         {
@@ -213,7 +221,8 @@ public sealed class OutlineServersController : ControllerBase
             OutlineServerId = serverId,
             OutlineAccessKeyId = remote.Id,
             Name = request.Name.Trim(),
-            IsActive = true
+            IsActive = true,
+            ExpiresAt = expiresAt
         };
 
         try
@@ -289,6 +298,40 @@ public sealed class OutlineServersController : ControllerBase
         {
             return StatusCode(StatusCodes.Status502BadGateway, new { error = "The access key credential could not be used." });
         }
+    }
+
+    [HttpPut("{serverId:guid}/access-keys/{id:guid}/expiration")]
+    public async Task<ActionResult<OutlineAccessKeyResponse>> UpdateAccessKeyExpiration(
+        Guid serverId,
+        Guid id,
+        UpdateAccessKeyExpirationRequest request,
+        CancellationToken cancellationToken)
+    {
+        var key = await _db.OutlineAccessKeys
+            .SingleOrDefaultAsync(x => x.Id == id && x.OutlineServerId == serverId, cancellationToken);
+        if (key is null)
+        {
+            return NotFound();
+        }
+
+        if (!key.IsActive)
+        {
+            return Conflict(new { error = "An inactive access key cannot be reactivated." });
+        }
+
+        if (!IsEffectivelyActive(key))
+        {
+            return Conflict(new { error = "An expired access key cannot be reactivated." });
+        }
+
+        if (!TryNormalizeExpiration(request.ExpiresAt, out var expiresAt, out var expirationError))
+        {
+            return BadRequest(new { error = expirationError });
+        }
+
+        key.ExpiresAt = expiresAt;
+        await _db.SaveChangesAsync(cancellationToken);
+        return Ok(ToAccessKeyResponse(key));
     }
 
     [HttpDelete("{serverId:guid}/access-keys/{id:guid}")]
@@ -407,10 +450,39 @@ public sealed class OutlineServersController : ControllerBase
 
     private OutlineAccessKeyResponse ToAccessKeyResponse(OutlineAccessKey key, string? knownAccessUrl = null)
     {
-        var accessUrl = key.IsActive
+        var isActive = IsEffectivelyActive(key);
+        var accessUrl = isActive
             ? knownAccessUrl ?? DecryptAccessUrl(key)
             : null;
-        return new(key.Id, key.OutlineServerId, key.OutlineAccessKeyId, key.Name, accessUrl, key.IsActive, key.CreatedAt, key.UpdatedAt);
+        return new(key.Id, key.OutlineServerId, key.OutlineAccessKeyId, key.Name, accessUrl, isActive, key.ExpiresAt, key.CreatedAt, key.UpdatedAt);
+    }
+
+    private bool IsEffectivelyActive(OutlineAccessKey key) =>
+        key.IsActive && (!key.ExpiresAt.HasValue || key.ExpiresAt.Value > _timeProvider.GetUtcNow().UtcDateTime);
+
+    private bool TryNormalizeExpiration(
+        DateTimeOffset? value,
+        out DateTime? expiresAt,
+        out string? error)
+    {
+        if (!value.HasValue)
+        {
+            expiresAt = null;
+            error = null;
+            return true;
+        }
+
+        var utc = value.Value.UtcDateTime;
+        if (utc <= _timeProvider.GetUtcNow().UtcDateTime)
+        {
+            expiresAt = null;
+            error = "ExpiresAt must be a future UTC timestamp.";
+            return false;
+        }
+
+        expiresAt = utc;
+        error = null;
+        return true;
     }
 
     private string DecryptAccessUrl(OutlineAccessKey key)
@@ -433,7 +505,9 @@ public sealed record RegisterOutlineServerRequest(
 
 public sealed record UpdateOutlineCredentialRequest(string? ManagementApiKey);
 
-public sealed record CreateAccessKeyRequest(string? Name);
+public sealed record CreateAccessKeyRequest(string? Name, DateTimeOffset? ExpiresAt = null);
+
+public sealed record UpdateAccessKeyExpirationRequest(DateTimeOffset? ExpiresAt);
 
 public sealed record OutlineServerResponse(
     Guid Id,
@@ -450,5 +524,6 @@ public sealed record OutlineAccessKeyResponse(
     string Name,
     string? AccessUrl,
     bool IsActive,
+    DateTime? ExpiresAt,
     DateTime CreatedAt,
     DateTime UpdatedAt);

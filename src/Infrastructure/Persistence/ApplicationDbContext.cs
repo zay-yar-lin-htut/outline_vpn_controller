@@ -58,8 +58,10 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
             entity.Property(x => x.Name).HasMaxLength(200).IsRequired();
             entity.Property(x => x.AccessUrlEncrypted).HasMaxLength(4096).IsRequired();
             entity.Property(x => x.IsActive).IsRequired();
+            entity.Property(x => x.ExpiresAt).HasColumnType("datetime(6)");
             entity.HasIndex(x => x.OutlineServerId);
             entity.HasIndex(x => x.UserId);
+            entity.HasIndex(x => new { x.IsActive, x.ExpiresAt });
             entity.HasIndex(x => new { x.OutlineServerId, x.OutlineAccessKeyId }).IsUnique();
             entity.HasOne(x => x.OutlineServer)
                 .WithMany(x => x.AccessKeys)

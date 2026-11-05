@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using CentralVpnController.Application.Security;
 using CentralVpnController.Domain;
 using CentralVpnController.Infrastructure.Persistence;
+using CentralVpnController.Infrastructure.Expiration;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -304,6 +305,18 @@ public sealed class OutlineServerWebApplicationFactory : WebApplicationFactory<P
         user.IsActive = isActive;
         await db.SaveChangesAsync();
     }
+
+    public async Task SetAccessKeyExpirationAsync(Guid id, DateTime? expiresAt)
+    {
+        using var scope = Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var key = await db.OutlineAccessKeys.SingleAsync(x => x.Id == id);
+        key.ExpiresAt = expiresAt;
+        await db.SaveChangesAsync();
+    }
+
+    public AccessKeyExpirationService ExpirationService =>
+        Services.GetRequiredService<AccessKeyExpirationService>();
 }
 
 public sealed class StaticOutlineHandler : HttpMessageHandler
@@ -311,6 +324,8 @@ public sealed class StaticOutlineHandler : HttpMessageHandler
     public static string? LastAuthorization { get; private set; }
 
     public static int RequestCount { get; private set; }
+
+    public static bool ReturnNotFoundForDeletes { get; set; }
 
     protected override Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
@@ -339,7 +354,8 @@ public sealed class StaticOutlineHandler : HttpMessageHandler
 
             if (request.Method == HttpMethod.Delete)
             {
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+                return Task.FromResult(new HttpResponseMessage(
+                    ReturnNotFoundForDeletes ? HttpStatusCode.NotFound : HttpStatusCode.NoContent));
             }
 
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
@@ -358,7 +374,8 @@ public sealed class StaticOutlineHandler : HttpMessageHandler
         {
             if (request.Method == HttpMethod.Delete)
             {
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+                return Task.FromResult(new HttpResponseMessage(
+                    ReturnNotFoundForDeletes ? HttpStatusCode.NotFound : HttpStatusCode.NoContent));
             }
 
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)

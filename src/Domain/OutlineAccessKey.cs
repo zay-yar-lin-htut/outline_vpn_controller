@@ -17,4 +17,6 @@ public sealed class OutlineAccessKey : BaseEntity
     public string AccessUrlEncrypted { get; set; } = string.Empty;
 
     public bool IsActive { get; set; } = true;
+
+    public DateTime? ExpiresAt { get; set; }
 }
