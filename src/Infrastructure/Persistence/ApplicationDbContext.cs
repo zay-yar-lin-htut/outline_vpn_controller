@@ -11,6 +11,8 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
 
     public DbSet<OutlineServer> OutlineServers => Set<OutlineServer>();
 
+    public DbSet<OutlineAccessKey> OutlineAccessKeys => Set<OutlineAccessKey>();
+
     public DbSet<UserApiKey> UserApiKeys => Set<UserApiKey>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -47,6 +49,21 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
             entity.HasIndex(x => x.Name);
             entity.HasIndex(x => x.NormalizedServerUrl).IsUnique();
             entity.HasIndex(x => x.IsActive);
+        });
+
+        modelBuilder.Entity<OutlineAccessKey>(entity =>
+        {
+            ConfigureBaseEntity(entity);
+            entity.Property(x => x.OutlineAccessKeyId).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.Name).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.AccessUrlEncrypted).HasMaxLength(4096).IsRequired();
+            entity.Property(x => x.IsActive).IsRequired();
+            entity.HasIndex(x => x.OutlineServerId);
+            entity.HasIndex(x => new { x.OutlineServerId, x.OutlineAccessKeyId }).IsUnique();
+            entity.HasOne(x => x.OutlineServer)
+                .WithMany(x => x.AccessKeys)
+                .HasForeignKey(x => x.OutlineServerId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<UserApiKey>(entity =>

@@ -5,4 +5,23 @@ namespace CentralVpnController.Application.Outline;
 public interface IOutlineManagementClient
 {
     Task<OutlineServerInfoDto> GetServerInfoAsync(Guid serverId, CancellationToken cancellationToken = default);
+
+    Task<OutlineAccessKeyDto> CreateAccessKeyAsync(
+        Guid serverId,
+        OutlineAccessKeyCreateRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<OutlineAccessKeyDto>> GetAccessKeysAsync(
+        Guid serverId,
+        CancellationToken cancellationToken = default);
+
+    Task<OutlineAccessKeyDto> GetAccessKeyAsync(
+        Guid serverId,
+        string outlineAccessKeyId,
+        CancellationToken cancellationToken = default);
+
+    Task DeleteAccessKeyAsync(
+        Guid serverId,
+        string outlineAccessKeyId,
+        CancellationToken cancellationToken = default);
 }

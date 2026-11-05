@@ -59,6 +59,48 @@ namespace CentralVpnController.Infrastructure.Persistence.Migrations
                     b.ToTable("ApiKeys");
                 });
 
+            modelBuilder.Entity("CentralVpnController.Domain.OutlineAccessKey", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("AccessUrlEncrypted")
+                        .IsRequired()
+                        .HasMaxLength(4096)
+                        .HasColumnType("varchar(4096)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<string>("OutlineAccessKeyId")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<Guid>("OutlineServerId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OutlineServerId");
+
+                    b.HasIndex("OutlineServerId", "OutlineAccessKeyId")
+                        .IsUnique();
+
+                    b.ToTable("OutlineAccessKeys");
+                });
+
             modelBuilder.Entity("CentralVpnController.Domain.OutlineServer", b =>
                 {
                     b.Property<Guid>("Id")
@@ -165,6 +207,17 @@ namespace CentralVpnController.Infrastructure.Persistence.Migrations
                     b.ToTable("UserApiKeys");
                 });
 
+            modelBuilder.Entity("CentralVpnController.Domain.OutlineAccessKey", b =>
+                {
+                    b.HasOne("CentralVpnController.Domain.OutlineServer", "OutlineServer")
+                        .WithMany("AccessKeys")
+                        .HasForeignKey("OutlineServerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("OutlineServer");
+                });
+
             modelBuilder.Entity("CentralVpnController.Domain.UserApiKey", b =>
                 {
                     b.HasOne("CentralVpnController.Domain.ApiKey", "ApiKey")
@@ -187,6 +240,11 @@ namespace CentralVpnController.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("CentralVpnController.Domain.ApiKey", b =>
                 {
                     b.Navigation("UserApiKeys");
+                });
+
+            modelBuilder.Entity("CentralVpnController.Domain.OutlineServer", b =>
+                {
+                    b.Navigation("AccessKeys");
                 });
 
             modelBuilder.Entity("CentralVpnController.Domain.User", b =>

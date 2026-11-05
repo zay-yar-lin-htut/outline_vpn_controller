@@ -11,4 +11,6 @@ public sealed class OutlineServer : BaseEntity
     public string ManagementApiKeyEncrypted { get; set; } = string.Empty;
 
     public bool IsActive { get; set; } = true;
+
+    public ICollection<OutlineAccessKey> AccessKeys { get; } = new List<OutlineAccessKey>();
 }

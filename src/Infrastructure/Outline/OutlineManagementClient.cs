@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
+using CentralVpnController.Domain;
 using CentralVpnController.Application.Outline;
 using CentralVpnController.Application.Outline.Models;
 using CentralVpnController.Application.Security;
@@ -110,6 +111,191 @@ public sealed class OutlineManagementClient : IOutlineManagementClient
         catch (HttpRequestException exception)
         {
             throw new OutlineNetworkException(serverId, exception);
+        }
+    }
+
+    public async Task<OutlineAccessKeyDto> CreateAccessKeyAsync(
+        Guid serverId,
+        OutlineAccessKeyCreateRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        using var httpRequest = await CreateAuthenticatedRequestAsync(
+            serverId, HttpMethod.Post, "access-keys", cancellationToken);
+        httpRequest.Content = JsonContent.Create(request);
+        return await SendJsonAsync<OutlineAccessKeyDto>(serverId, "create access key", httpRequest, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<OutlineAccessKeyDto>> GetAccessKeysAsync(
+        Guid serverId,
+        CancellationToken cancellationToken = default)
+    {
+        using var httpRequest = await CreateAuthenticatedRequestAsync(
+            serverId, HttpMethod.Get, "access-keys", cancellationToken);
+        var response = await SendJsonAsync<OutlineAccessKeyListDto>(
+            serverId, "list access keys", httpRequest, cancellationToken);
+        return response.AccessKeys;
+    }
+
+    public Task<OutlineAccessKeyDto> GetAccessKeyAsync(
+        Guid serverId,
+        string outlineAccessKeyId,
+        CancellationToken cancellationToken = default) =>
+        SendAccessKeyRequestAsync(serverId, HttpMethod.Get, outlineAccessKeyId, "get access key", cancellationToken);
+
+    public async Task DeleteAccessKeyAsync(
+        Guid serverId,
+        string outlineAccessKeyId,
+        CancellationToken cancellationToken = default)
+    {
+        using var httpRequest = await CreateAuthenticatedRequestAsync(
+            serverId,
+            HttpMethod.Delete,
+            $"access-keys/{Uri.EscapeDataString(outlineAccessKeyId)}",
+            cancellationToken);
+        await SendNoContentAsync(serverId, "delete access key", httpRequest, cancellationToken);
+    }
+
+    private async Task<OutlineAccessKeyDto> SendAccessKeyRequestAsync(
+        Guid serverId,
+        HttpMethod method,
+        string outlineAccessKeyId,
+        string operation,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(outlineAccessKeyId))
+        {
+            throw new ArgumentException("Access key identifier is required.", nameof(outlineAccessKeyId));
+        }
+
+        using var httpRequest = await CreateAuthenticatedRequestAsync(
+            serverId,
+            method,
+            $"access-keys/{Uri.EscapeDataString(outlineAccessKeyId)}",
+            cancellationToken);
+        return await SendJsonAsync<OutlineAccessKeyDto>(serverId, operation, httpRequest, cancellationToken);
+    }
+
+    private async Task<HttpRequestMessage> CreateAuthenticatedRequestAsync(
+        Guid serverId,
+        HttpMethod method,
+        string relativePath,
+        CancellationToken cancellationToken)
+    {
+        var server = await LoadActiveServerAsync(serverId, cancellationToken);
+        var credential = DecryptCredential(server);
+        var endpoint = new Uri($"{server.ServerUrl.TrimEnd('/')}/{relativePath}", UriKind.Absolute);
+        var request = new HttpRequestMessage(method, endpoint);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
+        return request;
+    }
+
+    private async Task<T> SendJsonAsync<T>(
+        Guid serverId,
+        string operation,
+        HttpRequestMessage request,
+        CancellationToken cancellationToken)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        try
+        {
+            using var response = await _httpClientFactory.CreateClient(HttpClientName).SendAsync(
+                request,
+                HttpCompletionOption.ResponseHeadersRead,
+                cancellationToken);
+            stopwatch.Stop();
+            LogCompletion(serverId, operation, response.StatusCode, stopwatch.ElapsedMilliseconds);
+            EnsureSuccess(serverId, response.StatusCode);
+
+            try
+            {
+                var result = await response.Content.ReadFromJsonAsync<T>(cancellationToken);
+                return result ?? throw new JsonException("Empty response.");
+            }
+            catch (JsonException exception)
+            {
+                throw new OutlineApiException(
+                    serverId, OutlineApiFailureCategory.InvalidResponse, (int)response.StatusCode, exception);
+            }
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new OutlineNetworkException(serverId, new TimeoutException("Outline request timed out."));
+        }
+        catch (HttpRequestException exception)
+        {
+            throw new OutlineNetworkException(serverId, exception);
+        }
+    }
+
+    private async Task SendNoContentAsync(
+        Guid serverId,
+        string operation,
+        HttpRequestMessage request,
+        CancellationToken cancellationToken)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        try
+        {
+            using var response = await _httpClientFactory.CreateClient(HttpClientName).SendAsync(request, cancellationToken);
+            stopwatch.Stop();
+            LogCompletion(serverId, operation, response.StatusCode, stopwatch.ElapsedMilliseconds);
+            EnsureSuccess(serverId, response.StatusCode);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new OutlineNetworkException(serverId, new TimeoutException("Outline request timed out."));
+        }
+        catch (HttpRequestException exception)
+        {
+            throw new OutlineNetworkException(serverId, exception);
+        }
+    }
+
+    private async Task<OutlineServer> LoadActiveServerAsync(Guid serverId, CancellationToken cancellationToken)
+    {
+        var server = await _db.OutlineServers
+            .AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == serverId, cancellationToken);
+        if (server is null)
+        {
+            throw new OutlineServerNotFoundException(serverId);
+        }
+
+        if (!server.IsActive)
+        {
+            throw new OutlineServerInactiveException(serverId);
+        }
+
+        return server;
+    }
+
+    private string DecryptCredential(OutlineServer server)
+    {
+        try
+        {
+            return _encryption.Decrypt(server.ManagementApiKeyEncrypted);
+        }
+        catch (Exception exception) when (
+            exception is CryptographicException or InvalidOperationException or ArgumentException)
+        {
+            _logger.LogError(exception, "Could not decrypt Outline credential for server {OutlineServerId}.", server.Id);
+            throw new OutlineCredentialException(server.Id);
+        }
+    }
+
+    private void LogCompletion(Guid serverId, string operation, HttpStatusCode statusCode, long elapsedMilliseconds) =>
+        _logger.LogInformation(
+            "Outline {Operation} completed for {OutlineServerId} with HTTP {StatusCode} in {ElapsedMilliseconds} ms.",
+            operation,
+            serverId,
+            (int)statusCode,
+            elapsedMilliseconds);
+
+    private static void EnsureSuccess(Guid serverId, HttpStatusCode statusCode)
+    {
+        if (!((int)statusCode >= 200 && (int)statusCode < 300))
+        {
+            throw CreateApiException(serverId, statusCode);
         }
     }
 

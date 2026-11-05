@@ -1,6 +1,6 @@
 # Central VPN Controller
 
-Phase 5 foundation for a .NET 8 modular monolith that stores registered Outline VPN servers and communicates with them through the official Outline Management API server-information endpoint. Access Key business operations remain out of scope.
+Phase 6 foundation for a .NET 8 modular monolith that stores registered Outline VPN servers and centrally manages encrypted Outline Access Keys through the official Outline Management API.
 
 ## Requirements
 
@@ -35,7 +35,7 @@ The API endpoints are `GET /health` and `GET /health/database`. The database end
 
 ## EF Core migrations
 
-Database schema changes are managed with EF Core migrations. Phase 2 created the foundation tables and Phase 4 added the normalized unique Outline server URL. Phase 5 does not change the database schema.
+Database schema changes are managed with EF Core migrations. Phase 2 created the foundation tables, Phase 4 added the normalized unique Outline server URL, and Phase 6 adds centrally managed Outline Access Keys.
 
 Create a migration:
 
@@ -77,7 +77,7 @@ POST /api/outline-servers/{id}/deactivate
 POST /api/outline-servers/{id}/activate
 ```
 
-Registration requires an absolute HTTPS `serverUrl`. These endpoints store metadata only and do not contact an Outline server. The Outline Management API integration is planned for a later phase.
+Registration requires an absolute HTTPS `serverUrl`. Access Key endpoints use only the registered server ID and never accept arbitrary outbound URLs.
 
 ## Outline Management API connectivity
 
@@ -100,3 +100,16 @@ GET /api/outline-servers/{id}/info
 ```
 
 The URL is always loaded from the registered server record; callers cannot provide an arbitrary outbound URL. The operation has a 15-second timeout, supports cancellation, does not retry, and returns typed server information. No real Outline server is configured by default, so automated verification uses a fake HTTP handler.
+
+## Outline Access Key APIs
+
+All Access Key endpoints require the Central Management API `X-API-Key`:
+
+```text
+POST /api/outline-servers/{serverId}/access-keys
+GET /api/outline-servers/{serverId}/access-keys
+GET /api/outline-servers/{serverId}/access-keys/{id}
+DELETE /api/outline-servers/{serverId}/access-keys/{id}
+```
+
+Access URLs are encrypted at rest with the existing AES-256-GCM service. Revocation marks the local record inactive and does not return its access URL. User mapping, expiration, bandwidth limits, and usage tracking are not implemented.

@@ -140,6 +140,82 @@ public sealed class OutlineManagementClientTests
             cancellationClient.GetServerInfoAsync(server.Id, cancellation.Token));
     }
 
+    [Fact]
+    public async Task Access_key_operations_use_official_paths_and_bearer_authentication()
+    {
+        var handler = new StubHttpHandler(async request =>
+        {
+            if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath.EndsWith("/access-keys", StringComparison.Ordinal))
+            {
+                handlerBody = await request.Content!.ReadAsStringAsync();
+                return CreateJsonResponse(new
+                {
+                    id = "remote-1",
+                    name = "Remote Key",
+                    password = "sensitive-password",
+                    port = 1234,
+                    method = "chacha20-ietf-poly1305",
+                    accessUrl = "ss://sensitive-access-url"
+                }, HttpStatusCode.Created);
+            }
+
+            if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath.EndsWith("/access-keys", StringComparison.Ordinal))
+            {
+                return CreateJsonResponse(new
+                {
+                    accessKeys = new[]
+                    {
+                        new { id = "remote-1", name = "Remote Key", password = "hidden", port = 1234, method = "method", accessUrl = "ss://url" }
+                    }
+                });
+            }
+
+            if (request.Method == HttpMethod.Get)
+            {
+                return CreateJsonResponse(new { id = "remote-1", name = "Remote Key", accessUrl = "ss://url" });
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NoContent);
+        });
+        await using var db = CreateDb();
+        var encryption = new AesGcmSecretEncryptionService(EncryptionKey);
+        var server = AddServer(db, encryption, "https://outline.example.test/SecretPath", "outline-secret");
+        var client = CreateClient(db, encryption, handler);
+
+        var created = await client.CreateAccessKeyAsync(server.Id, new OutlineAccessKeyCreateRequest("My Key"));
+        var list = await client.GetAccessKeysAsync(server.Id);
+        var single = await client.GetAccessKeyAsync(server.Id, "remote-1");
+        await client.DeleteAccessKeyAsync(server.Id, "remote-1");
+
+        Assert.Equal("remote-1", created.Id);
+        Assert.Single(list);
+        Assert.Equal("remote-1", single.Id);
+        Assert.Contains("\"name\":\"My Key\"", handlerBody, StringComparison.Ordinal);
+        Assert.Equal("Bearer outline-secret", handler.LastAuthorization);
+        Assert.Equal(HttpMethod.Delete, handler.LastMethod);
+        Assert.EndsWith("/access-keys/remote-1", handler.LastRequest!.RequestUri!.AbsolutePath, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Remote_delete_not_found_is_reported_as_an_api_error()
+    {
+        var handler = new StubHttpHandler(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound)));
+        await using var db = CreateDb();
+        var encryption = new AesGcmSecretEncryptionService(EncryptionKey);
+        var server = AddServer(db, encryption, "https://outline.example.test", "secret");
+        var client = CreateClient(db, encryption, handler);
+
+        var exception = await Assert.ThrowsAsync<OutlineApiException>(() => client.DeleteAccessKeyAsync(server.Id, "remote-1"));
+
+        Assert.Equal(404, exception.StatusCode);
+        Assert.Equal(OutlineApiFailureCategory.ClientError, exception.Category);
+    }
+
+    private static string? handlerBody;
+
+    private static HttpResponseMessage CreateJsonResponse(object value, HttpStatusCode statusCode = HttpStatusCode.OK) =>
+        new(statusCode) { Content = JsonContent.Create(value) };
+
     private static ApplicationDbContext CreateDb() => new(
         new DbContextOptionsBuilder<ApplicationDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
@@ -186,6 +262,10 @@ public sealed class OutlineManagementClientTests
 
         public HttpRequestMessage? LastRequest { get; private set; }
 
+        public HttpMethod? LastMethod => LastRequest?.Method;
+
+        public string? LastAuthorization => LastRequest?.Headers.Authorization?.ToString();
+
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken)
@@ -196,5 +276,6 @@ public sealed class OutlineManagementClientTests
                 ? callback(request)
                 : cancellableCallback(request, cancellationToken);
         }
+
     }
 }

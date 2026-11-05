@@ -161,7 +161,80 @@ public sealed class OutlineServerTests : IClassFixture<OutlineServerWebApplicati
         Assert.Equal("Bearer integration-secret", StaticOutlineHandler.LastAuthorization);
     }
 
+    [Fact]
+    public async Task Access_key_endpoints_persist_encrypted_url_and_revoke_by_central_id()
+    {
+        var seeded = await _factory.SeedApiKeyAsync();
+        var client = _factory.CreateClientWithKey(seeded);
+        var createServer = await client.PostAsJsonAsync("/api/outline-servers", new
+        {
+            name = "Access Key Server",
+            serverUrl = "https://access-key.example.test",
+            managementApiKey = "outline-management-secret"
+        });
+        var server = await createServer.Content.ReadFromJsonAsync<ServerResponse>();
+        Assert.NotNull(server);
+
+        var create = await client.PostAsJsonAsync($"/api/outline-servers/{server!.Id}/access-keys", new { name = "Client Key" });
+        var created = await create.Content.ReadFromJsonAsync<AccessKeyResponse>();
+
+        Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+        Assert.NotNull(created);
+        Assert.Equal("remote-access-key", created!.OutlineAccessKeyId);
+        Assert.Equal("ss://sensitive-access-url", created.AccessUrl);
+        Assert.DoesNotContain("sensitive-password", await create.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+
+        var stored = await _factory.GetAccessKeyAsync(created.Id);
+        Assert.NotNull(stored);
+        Assert.NotEqual("ss://sensitive-access-url", stored!.AccessUrlEncrypted);
+        Assert.Equal("ss://sensitive-access-url", _factory.Encryption.Decrypt(stored.AccessUrlEncrypted));
+
+        var list = await client.GetAsync($"/api/outline-servers/{server.Id}/access-keys");
+        Assert.Equal(HttpStatusCode.OK, list.StatusCode);
+        Assert.Contains("ss://sensitive-access-url", await list.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+
+        var delete = await client.DeleteAsync($"/api/outline-servers/{server.Id}/access-keys/{created.Id}");
+        Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
+        Assert.False((await _factory.GetAccessKeyAsync(created.Id))!.IsActive);
+
+        var revoked = await client.GetAsync($"/api/outline-servers/{server.Id}/access-keys/{created.Id}");
+        Assert.DoesNotContain("sensitive-access-url", await revoked.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Access_key_endpoints_require_central_api_key_and_scope_single_key_to_server()
+    {
+        var anonymous = _factory.CreateClient();
+        var id = Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync($"/api/outline-servers/{id}/access-keys")).StatusCode);
+
+        var seeded = await _factory.SeedApiKeyAsync();
+        var client = _factory.CreateClientWithKey(seeded);
+        var first = await client.PostAsJsonAsync("/api/outline-servers", new
+        {
+            name = "First Key Scope",
+            serverUrl = "https://first-key-scope.example.test",
+            managementApiKey = "secret"
+        });
+        var second = await client.PostAsJsonAsync("/api/outline-servers", new
+        {
+            name = "Second Key Scope",
+            serverUrl = "https://second-key-scope.example.test",
+            managementApiKey = "secret"
+        });
+        var firstServer = await first.Content.ReadFromJsonAsync<ServerResponse>();
+        var secondServer = await second.Content.ReadFromJsonAsync<ServerResponse>();
+        var created = await client.PostAsJsonAsync($"/api/outline-servers/{firstServer!.Id}/access-keys", new { name = "Scoped" });
+        var key = await created.Content.ReadFromJsonAsync<AccessKeyResponse>();
+
+        var wrongServer = await client.GetAsync($"/api/outline-servers/{secondServer!.Id}/access-keys/{key!.Id}");
+
+        Assert.Equal(HttpStatusCode.NotFound, wrongServer.StatusCode);
+    }
+
     private sealed record ServerResponse(Guid Id, string Name, string ServerUrl, bool IsActive, DateTime CreatedAt, DateTime UpdatedAt);
+
+    private sealed record AccessKeyResponse(Guid Id, Guid OutlineServerId, string OutlineAccessKeyId, string Name, string? AccessUrl, bool IsActive, DateTime CreatedAt, DateTime UpdatedAt);
 }
 
 public sealed class OutlineServerWebApplicationFactory : WebApplicationFactory<Program>
@@ -215,6 +288,13 @@ public sealed class OutlineServerWebApplicationFactory : WebApplicationFactory<P
         return await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>()
             .OutlineServers.AsNoTracking().SingleOrDefaultAsync(server => server.Id == id);
     }
+
+    public async Task<OutlineAccessKey?> GetAccessKeyAsync(Guid id)
+    {
+        using var scope = Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>()
+            .OutlineAccessKeys.AsNoTracking().SingleOrDefaultAsync(key => key.Id == id);
+    }
 }
 
 public sealed class StaticOutlineHandler : HttpMessageHandler
@@ -226,6 +306,55 @@ public sealed class StaticOutlineHandler : HttpMessageHandler
         CancellationToken cancellationToken)
     {
         LastAuthorization = request.Headers.Authorization?.ToString();
+
+        if (request.RequestUri?.AbsolutePath.EndsWith("/access-keys", StringComparison.Ordinal) == true)
+        {
+            if (request.Method == HttpMethod.Post)
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Created)
+                {
+                    Content = JsonContent.Create(new
+                    {
+                        id = "remote-access-key",
+                        name = "Remote Access Key",
+                        password = "sensitive-password",
+                        port = 1234,
+                        method = "chacha20-ietf-poly1305",
+                        accessUrl = "ss://sensitive-access-url"
+                    })
+                });
+            }
+
+            if (request.Method == HttpMethod.Delete)
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new
+                {
+                    accessKeys = new[]
+                    {
+                        new { id = "remote-access-key", name = "Remote Access Key", accessUrl = "ss://sensitive-access-url" }
+                    }
+                })
+            });
+        }
+
+        if (request.RequestUri?.AbsolutePath.Contains("/access-keys/", StringComparison.Ordinal) == true)
+        {
+            if (request.Method == HttpMethod.Delete)
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new { id = "remote-access-key", name = "Remote Access Key", accessUrl = "ss://sensitive-access-url" })
+            });
+        }
+
         return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = JsonContent.Create(new

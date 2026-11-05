@@ -7,6 +7,8 @@ using CentralVpnController.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using System.Security.Cryptography;
 
 namespace CentralVpnController.Api.Controllers;
 
@@ -18,15 +20,18 @@ public sealed class OutlineServersController : ControllerBase
     private readonly ApplicationDbContext _db;
     private readonly ISecretEncryptionService _encryption;
     private readonly IOutlineManagementClient _outlineClient;
+    private readonly ILogger<OutlineServersController> _logger;
 
     public OutlineServersController(
         ApplicationDbContext db,
         ISecretEncryptionService encryption,
-        IOutlineManagementClient outlineClient)
+        IOutlineManagementClient outlineClient,
+        ILogger<OutlineServersController> logger)
     {
         _db = db;
         _encryption = encryption;
         _outlineClient = outlineClient;
+        _logger = logger;
     }
 
     [HttpPost]
@@ -162,6 +167,182 @@ public sealed class OutlineServersController : ControllerBase
         }
     }
 
+    [HttpPost("{serverId:guid}/access-keys")]
+    public async Task<ActionResult<OutlineAccessKeyResponse>> CreateAccessKey(
+        Guid serverId,
+        CreateAccessKeyRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Trim().Length > 200)
+        {
+            return BadRequest(new { error = "Name is required and must be 200 characters or fewer." });
+        }
+
+        OutlineAccessKeyDto remote;
+        try
+        {
+            remote = await _outlineClient.CreateAccessKeyAsync(
+                serverId,
+                new OutlineAccessKeyCreateRequest(request.Name.Trim()),
+                cancellationToken);
+        }
+        catch (Exception exception) when (exception is OutlineServerNotFoundException or OutlineServerInactiveException)
+        {
+            return exception is OutlineServerNotFoundException ? NotFound() : Conflict(new { error = "The registered Outline server is inactive." });
+        }
+        catch (OutlineCredentialException)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, new { error = "The Outline server credential could not be used." });
+        }
+        catch (OutlineNetworkException)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "The registered Outline server could not be reached." });
+        }
+        catch (OutlineApiException)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, new { error = "The Outline server rejected the access key request." });
+        }
+
+        if (string.IsNullOrWhiteSpace(remote.Id) || string.IsNullOrWhiteSpace(remote.AccessUrl))
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, new { error = "The Outline server returned an invalid access key." });
+        }
+
+        var entity = new OutlineAccessKey
+        {
+            OutlineServerId = serverId,
+            OutlineAccessKeyId = remote.Id,
+            Name = request.Name.Trim(),
+            IsActive = true
+        };
+
+        try
+        {
+            entity.AccessUrlEncrypted = _encryption.Encrypt(remote.AccessUrl);
+            _db.OutlineAccessKeys.Add(entity);
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(exception, "Could not persist access key {OutlineAccessKeyId} for server {OutlineServerId}; attempting compensation.", remote.Id, serverId);
+            try
+            {
+                await _outlineClient.DeleteAccessKeyAsync(serverId, remote.Id, CancellationToken.None);
+            }
+            catch (Exception compensationException)
+            {
+                _logger.LogError(compensationException, "Could not compensate remote access key {OutlineAccessKeyId} for server {OutlineServerId}.", remote.Id, serverId);
+            }
+
+            return StatusCode(StatusCodes.Status500InternalServerError, new { error = "The access key could not be stored." });
+        }
+
+        return Created(
+            $"/api/outline-servers/{serverId}/access-keys/{entity.Id}",
+            ToAccessKeyResponse(entity, remote.AccessUrl));
+    }
+
+    [HttpGet("{serverId:guid}/access-keys")]
+    public async Task<ActionResult<IReadOnlyList<OutlineAccessKeyResponse>>> ListAccessKeys(
+        Guid serverId,
+        CancellationToken cancellationToken)
+    {
+        if (!await _db.OutlineServers.AsNoTracking().AnyAsync(x => x.Id == serverId, cancellationToken))
+        {
+            return NotFound();
+        }
+
+        var keys = await _db.OutlineAccessKeys
+            .AsNoTracking()
+            .Where(x => x.OutlineServerId == serverId)
+            .OrderBy(x => x.Name)
+            .ToListAsync(cancellationToken);
+
+        try
+        {
+            return Ok(keys.Select(x => ToAccessKeyResponse(x)).ToList());
+        }
+        catch (OutlineCredentialException)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, new { error = "An access key credential could not be used." });
+        }
+    }
+
+    [HttpGet("{serverId:guid}/access-keys/{id:guid}")]
+    public async Task<ActionResult<OutlineAccessKeyResponse>> GetAccessKey(
+        Guid serverId,
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        var key = await _db.OutlineAccessKeys.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == id && x.OutlineServerId == serverId, cancellationToken);
+        if (key is null)
+        {
+            return NotFound();
+        }
+
+        try
+        {
+            return Ok(ToAccessKeyResponse(key));
+        }
+        catch (OutlineCredentialException)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, new { error = "The access key credential could not be used." });
+        }
+    }
+
+    [HttpDelete("{serverId:guid}/access-keys/{id:guid}")]
+    public async Task<IActionResult> DeleteAccessKey(
+        Guid serverId,
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        var key = await _db.OutlineAccessKeys
+            .SingleOrDefaultAsync(x => x.Id == id && x.OutlineServerId == serverId, cancellationToken);
+        if (key is null)
+        {
+            return NotFound();
+        }
+
+        if (!key.IsActive)
+        {
+            return NoContent();
+        }
+
+        try
+        {
+            await _outlineClient.DeleteAccessKeyAsync(serverId, key.OutlineAccessKeyId, cancellationToken);
+        }
+        catch (OutlineApiException exception) when (exception.StatusCode == StatusCodes.Status404NotFound)
+        {
+            // The remote key is already absent, so the local record can be made inactive.
+        }
+        catch (OutlineServerNotFoundException)
+        {
+            return NotFound();
+        }
+        catch (OutlineServerInactiveException)
+        {
+            return Conflict(new { error = "The registered Outline server is inactive." });
+        }
+        catch (OutlineCredentialException)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, new { error = "The Outline server credential could not be used." });
+        }
+        catch (OutlineNetworkException)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "The Outline server could not be reached." });
+        }
+        catch (OutlineApiException)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, new { error = "The Outline server rejected the access key request." });
+        }
+
+        key.IsActive = false;
+        await _db.SaveChangesAsync(cancellationToken);
+        return NoContent();
+    }
+
     private async Task<ActionResult<OutlineServerResponse>> SetActive(
         Guid id,
         bool isActive,
@@ -222,6 +403,26 @@ public sealed class OutlineServersController : ControllerBase
 
     private static OutlineServerResponse ToResponse(OutlineServer server) =>
         new(server.Id, server.Name, server.ServerUrl, server.IsActive, server.CreatedAt, server.UpdatedAt);
+
+    private OutlineAccessKeyResponse ToAccessKeyResponse(OutlineAccessKey key, string? knownAccessUrl = null)
+    {
+        var accessUrl = key.IsActive
+            ? knownAccessUrl ?? DecryptAccessUrl(key)
+            : null;
+        return new(key.Id, key.OutlineServerId, key.OutlineAccessKeyId, key.Name, accessUrl, key.IsActive, key.CreatedAt, key.UpdatedAt);
+    }
+
+    private string DecryptAccessUrl(OutlineAccessKey key)
+    {
+        try
+        {
+            return _encryption.Decrypt(key.AccessUrlEncrypted);
+        }
+        catch (Exception exception) when (exception is CryptographicException or InvalidOperationException or ArgumentException)
+        {
+            throw new OutlineCredentialException(key.OutlineServerId, exception);
+        }
+    }
 }
 
 public sealed record RegisterOutlineServerRequest(
@@ -231,10 +432,22 @@ public sealed record RegisterOutlineServerRequest(
 
 public sealed record UpdateOutlineCredentialRequest(string? ManagementApiKey);
 
+public sealed record CreateAccessKeyRequest(string? Name);
+
 public sealed record OutlineServerResponse(
     Guid Id,
     string Name,
     string ServerUrl,
+    bool IsActive,
+    DateTime CreatedAt,
+    DateTime UpdatedAt);
+
+public sealed record OutlineAccessKeyResponse(
+    Guid Id,
+    Guid OutlineServerId,
+    string OutlineAccessKeyId,
+    string Name,
+    string? AccessUrl,
     bool IsActive,
     DateTime CreatedAt,
     DateTime UpdatedAt);
