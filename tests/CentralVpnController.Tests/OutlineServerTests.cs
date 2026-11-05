@@ -139,6 +139,28 @@ public sealed class OutlineServerTests : IClassFixture<OutlineServerWebApplicati
         Assert.True((await _factory.GetServerAsync(created.Id))!.IsActive);
     }
 
+    [Fact]
+    public async Task Info_endpoint_uses_the_registered_server_and_outline_client()
+    {
+        var seeded = await _factory.SeedApiKeyAsync();
+        var client = _factory.CreateClientWithKey(seeded);
+        var create = await client.PostAsJsonAsync("/api/outline-servers", new
+        {
+            name = "Info Integration",
+            serverUrl = "https://integration.example.test",
+            managementApiKey = "integration-secret"
+        });
+        var created = await create.Content.ReadFromJsonAsync<ServerResponse>();
+        Assert.NotNull(created);
+
+        var response = await client.GetAsync($"/api/outline-servers/{created!.Id}/info");
+        var body = await response.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("fake-outline-server", body, StringComparison.Ordinal);
+        Assert.Equal("Bearer integration-secret", StaticOutlineHandler.LastAuthorization);
+    }
+
     private sealed record ServerResponse(Guid Id, string Name, string ServerUrl, bool IsActive, DateTime CreatedAt, DateTime UpdatedAt);
 }
 
@@ -157,6 +179,8 @@ public sealed class OutlineServerWebApplicationFactory : WebApplicationFactory<P
             services.RemoveAll<ApplicationDbContext>();
             services.RemoveAll<DbContextOptions<ApplicationDbContext>>();
             services.AddDbContext<ApplicationDbContext>(options => options.UseInMemoryDatabase(_databaseName));
+            services.AddHttpClient("OutlineManagementApi")
+                .ConfigurePrimaryHttpMessageHandler(() => new StaticOutlineHandler());
         });
     }
 
@@ -190,5 +214,28 @@ public sealed class OutlineServerWebApplicationFactory : WebApplicationFactory<P
         using var scope = Services.CreateScope();
         return await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>()
             .OutlineServers.AsNoTracking().SingleOrDefaultAsync(server => server.Id == id);
+    }
+}
+
+public sealed class StaticOutlineHandler : HttpMessageHandler
+{
+    public static string? LastAuthorization { get; private set; }
+
+    protected override Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request,
+        CancellationToken cancellationToken)
+    {
+        LastAuthorization = request.Headers.Authorization?.ToString();
+        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = JsonContent.Create(new
+            {
+                name = "fake-outline-server",
+                serverId = "fake-server-id",
+                metricsEnabled = true,
+                createdTimestampMs = 123L,
+                version = "test"
+            })
+        });
     }
 }

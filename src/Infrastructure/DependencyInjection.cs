@@ -1,4 +1,6 @@
 using CentralVpnController.Application.Security;
+using CentralVpnController.Application.Outline;
+using CentralVpnController.Infrastructure.Outline;
 using CentralVpnController.Infrastructure.Persistence;
 using CentralVpnController.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
@@ -22,6 +24,13 @@ public static class DependencyInjection
         services.AddSingleton<IApiKeySecretService, ApiKeySecretService>();
         services.AddSingleton<ISecretEncryptionService>(serviceProvider =>
             new AesGcmSecretEncryptionService(configuration["Security:SecretEncryptionKey"]));
+        services.AddHttpClient("OutlineManagementApi", client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(15);
+            client.DefaultRequestHeaders.Accept.Add(
+                new System.Net.Http.Headers.MediaTypeWithQualityHeaderValue("application/json"));
+        });
+        services.AddScoped<IOutlineManagementClient, OutlineManagementClient>();
 
         return services;
     }

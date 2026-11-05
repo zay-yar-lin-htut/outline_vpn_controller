@@ -1,0 +1,126 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text.Json;
+using CentralVpnController.Application.Outline;
+using CentralVpnController.Application.Outline.Models;
+using CentralVpnController.Application.Security;
+using CentralVpnController.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Http;
+using Microsoft.Extensions.Logging;
+
+namespace CentralVpnController.Infrastructure.Outline;
+
+public sealed class OutlineManagementClient : IOutlineManagementClient
+{
+    private const string HttpClientName = "OutlineManagementApi";
+
+    private readonly IHttpClientFactory _httpClientFactory;
+    private readonly ApplicationDbContext _db;
+    private readonly ISecretEncryptionService _encryption;
+    private readonly ILogger<OutlineManagementClient> _logger;
+
+    public OutlineManagementClient(
+        IHttpClientFactory httpClientFactory,
+        ApplicationDbContext db,
+        ISecretEncryptionService encryption,
+        ILogger<OutlineManagementClient> logger)
+    {
+        _httpClientFactory = httpClientFactory;
+        _db = db;
+        _encryption = encryption;
+        _logger = logger;
+    }
+
+    public async Task<OutlineServerInfoDto> GetServerInfoAsync(
+        Guid serverId,
+        CancellationToken cancellationToken = default)
+    {
+        var server = await _db.OutlineServers
+            .AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == serverId, cancellationToken);
+
+        if (server is null)
+        {
+            throw new OutlineServerNotFoundException(serverId);
+        }
+
+        if (!server.IsActive)
+        {
+            throw new OutlineServerInactiveException(serverId);
+        }
+
+        string credential;
+        try
+        {
+            credential = _encryption.Decrypt(server.ManagementApiKeyEncrypted);
+        }
+        catch (Exception exception) when (exception is CryptographicException or InvalidOperationException)
+        {
+            _logger.LogError(exception, "Could not decrypt Outline credential for server {OutlineServerId}.", serverId);
+            throw new OutlineCredentialException(serverId);
+        }
+
+        var client = _httpClientFactory.CreateClient(HttpClientName);
+        var endpoint = new Uri($"{server.ServerUrl.TrimEnd('/')}/server", UriKind.Absolute);
+        using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
+
+        var stopwatch = Stopwatch.StartNew();
+        try
+        {
+            using var response = await client.SendAsync(
+                request,
+                HttpCompletionOption.ResponseHeadersRead,
+                cancellationToken);
+            stopwatch.Stop();
+
+            _logger.LogInformation(
+                "Outline server info request completed for {OutlineServerId} with HTTP {StatusCode} in {ElapsedMilliseconds} ms.",
+                serverId,
+                (int)response.StatusCode,
+                stopwatch.ElapsedMilliseconds);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                throw CreateApiException(serverId, response.StatusCode);
+            }
+
+            try
+            {
+                var result = await response.Content.ReadFromJsonAsync<OutlineServerInfoDto>(cancellationToken);
+                return result ?? throw new JsonException("Empty response.");
+            }
+            catch (JsonException exception)
+            {
+                throw new OutlineApiException(
+                    serverId,
+                    OutlineApiFailureCategory.InvalidResponse,
+                    (int)response.StatusCode,
+                    exception);
+            }
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new OutlineNetworkException(serverId, new TimeoutException("Outline request timed out."));
+        }
+        catch (HttpRequestException exception)
+        {
+            throw new OutlineNetworkException(serverId, exception);
+        }
+    }
+
+    private static OutlineApiException CreateApiException(Guid serverId, HttpStatusCode statusCode)
+    {
+        var category = statusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+            ? OutlineApiFailureCategory.Authentication
+            : (int)statusCode >= 500
+                ? OutlineApiFailureCategory.ServerError
+                : OutlineApiFailureCategory.ClientError;
+
+        return new OutlineApiException(serverId, category, (int)statusCode);
+    }
+}

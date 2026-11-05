@@ -1,6 +1,6 @@
 # Central VPN Controller
 
-Phase 4 foundation for a .NET 8 modular monolith that stores and manages registered Outline VPN server metadata. The Outline Management API client remains out of scope.
+Phase 5 foundation for a .NET 8 modular monolith that stores registered Outline VPN servers and communicates with them through the official Outline Management API server-information endpoint. Access Key business operations remain out of scope.
 
 ## Requirements
 
@@ -35,7 +35,7 @@ The API endpoints are `GET /health` and `GET /health/database`. The database end
 
 ## EF Core migrations
 
-Database schema changes are managed with EF Core migrations. Phase 2 created the foundation tables and Phase 4 adds the normalized unique Outline server URL.
+Database schema changes are managed with EF Core migrations. Phase 2 created the foundation tables and Phase 4 added the normalized unique Outline server URL. Phase 5 does not change the database schema.
 
 Create a migration:
 
@@ -78,3 +78,25 @@ POST /api/outline-servers/{id}/activate
 ```
 
 Registration requires an absolute HTTPS `serverUrl`. These endpoints store metadata only and do not contact an Outline server. The Outline Management API integration is planned for a later phase.
+
+## Outline Management API connectivity
+
+Phase 5 uses the official Outline Server Management OpenAPI contract from the Outline Server project. The implemented operation is:
+
+```text
+GET /server
+```
+
+The client sends the decrypted registered credential as:
+
+```http
+Authorization: Bearer <outline-management-credential>
+```
+
+The protected connectivity endpoint is:
+
+```text
+GET /api/outline-servers/{id}/info
+```
+
+The URL is always loaded from the registered server record; callers cannot provide an arbitrary outbound URL. The operation has a 15-second timeout, supports cancellation, does not retry, and returns typed server information. No real Outline server is configured by default, so automated verification uses a fake HTTP handler.

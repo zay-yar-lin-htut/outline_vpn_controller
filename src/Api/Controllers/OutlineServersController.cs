@@ -1,4 +1,6 @@
 using CentralVpnController.Api.Authentication;
+using CentralVpnController.Application.Outline;
+using CentralVpnController.Application.Outline.Models;
 using CentralVpnController.Application.Security;
 using CentralVpnController.Domain;
 using CentralVpnController.Infrastructure.Persistence;
@@ -15,11 +17,16 @@ public sealed class OutlineServersController : ControllerBase
 {
     private readonly ApplicationDbContext _db;
     private readonly ISecretEncryptionService _encryption;
+    private readonly IOutlineManagementClient _outlineClient;
 
-    public OutlineServersController(ApplicationDbContext db, ISecretEncryptionService encryption)
+    public OutlineServersController(
+        ApplicationDbContext db,
+        ISecretEncryptionService encryption,
+        IOutlineManagementClient outlineClient)
     {
         _db = db;
         _encryption = encryption;
+        _outlineClient = outlineClient;
     }
 
     [HttpPost]
@@ -122,6 +129,37 @@ public sealed class OutlineServersController : ControllerBase
         server.ManagementApiKeyEncrypted = _encryption.Encrypt(request.ManagementApiKey);
         await _db.SaveChangesAsync(cancellationToken);
         return Ok(ToResponse(server));
+    }
+
+    [HttpGet("{id:guid}/info")]
+    public async Task<ActionResult<OutlineServerInfoDto>> GetInfo(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return Ok(await _outlineClient.GetServerInfoAsync(id, cancellationToken));
+        }
+        catch (OutlineServerNotFoundException)
+        {
+            return NotFound();
+        }
+        catch (OutlineServerInactiveException)
+        {
+            return Conflict(new { error = "The registered Outline server is inactive." });
+        }
+        catch (OutlineCredentialException)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, new { error = "The Outline server credential could not be used." });
+        }
+        catch (OutlineNetworkException)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "The registered Outline server could not be reached." });
+        }
+        catch (OutlineApiException)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, new { error = "The registered Outline server returned an unusable response." });
+        }
     }
 
     private async Task<ActionResult<OutlineServerResponse>> SetActive(
