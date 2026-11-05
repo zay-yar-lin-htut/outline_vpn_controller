@@ -35,4 +35,10 @@ public interface IOutlineManagementClient
         Guid serverId,
         string outlineAccessKeyId,
         CancellationToken cancellationToken = default);
+
+    Task<long> GetAccessKeyUsageAsync(
+        Guid serverId,
+        string outlineAccessKeyId,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("Usage metrics are not supported by this client.");
 }

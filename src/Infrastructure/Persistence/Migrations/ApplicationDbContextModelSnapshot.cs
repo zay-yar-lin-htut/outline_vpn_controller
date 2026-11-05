@@ -114,6 +114,34 @@ namespace CentralVpnController.Infrastructure.Persistence.Migrations
                     b.ToTable("OutlineAccessKeys");
                 });
 
+            modelBuilder.Entity("CentralVpnController.Domain.OutlineAccessKeyUsage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("char(36)");
+
+                    b.Property<long>("BytesTransferred")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<Guid>("OutlineAccessKeyId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime>("RecordedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OutlineAccessKeyId", "RecordedAt")
+                        .HasDatabaseName("IX_OutlineAccessKeyUsage_OutlineAccessKeyId_RecordedAt");
+
+                    b.ToTable("OutlineAccessKeyUsages");
+                });
+
             modelBuilder.Entity("CentralVpnController.Domain.OutlineServer", b =>
                 {
                     b.Property<Guid>("Id")
@@ -236,6 +264,17 @@ namespace CentralVpnController.Infrastructure.Persistence.Migrations
                     b.Navigation("OutlineServer");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("CentralVpnController.Domain.OutlineAccessKeyUsage", b =>
+                {
+                    b.HasOne("CentralVpnController.Domain.OutlineAccessKey", "OutlineAccessKey")
+                        .WithMany()
+                        .HasForeignKey("OutlineAccessKeyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("OutlineAccessKey");
                 });
 
             modelBuilder.Entity("CentralVpnController.Domain.UserApiKey", b =>

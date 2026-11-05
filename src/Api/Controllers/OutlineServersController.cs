@@ -4,6 +4,7 @@ using CentralVpnController.Application.Outline.Models;
 using CentralVpnController.Application.Security;
 using CentralVpnController.Domain;
 using CentralVpnController.Infrastructure.Persistence;
+using CentralVpnController.Infrastructure.Usage;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -22,19 +23,22 @@ public sealed class OutlineServersController : ControllerBase
     private readonly IOutlineManagementClient _outlineClient;
     private readonly ILogger<OutlineServersController> _logger;
     private readonly TimeProvider _timeProvider;
+    private readonly UsageTrackingService _usage;
 
     public OutlineServersController(
         ApplicationDbContext db,
         ISecretEncryptionService encryption,
         IOutlineManagementClient outlineClient,
         ILogger<OutlineServersController> logger,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        UsageTrackingService? usage = null)
     {
         _db = db;
         _encryption = encryption;
         _outlineClient = outlineClient;
         _logger = logger;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _usage = usage ?? new UsageTrackingService(db);
     }
 
     [HttpPost]
@@ -310,6 +314,19 @@ public sealed class OutlineServersController : ControllerBase
         }
     }
 
+    [HttpGet("{serverId:guid}/access-keys/{id:guid}/usage")]
+    public async Task<ActionResult<OutlineAccessKeyUsageResponse>> GetAccessKeyUsage(
+        Guid serverId, Guid id, CancellationToken cancellationToken)
+    {
+        var key = await _db.OutlineAccessKeys.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == id && x.OutlineServerId == serverId, cancellationToken);
+        if (key is null) return NotFound();
+        var usage = await _usage.GetLatestAsync(id, cancellationToken);
+        var bytes = usage?.BytesTransferred ?? 0;
+        return Ok(new OutlineAccessKeyUsageResponse(id, bytes, key.DataLimitBytes,
+            key.DataLimitBytes is null ? null : Math.Max(key.DataLimitBytes.Value - bytes, 0), usage?.RecordedAt));
+    }
+
     [HttpPut("{serverId:guid}/access-keys/{id:guid}/expiration")]
     public async Task<ActionResult<OutlineAccessKeyResponse>> UpdateAccessKeyExpiration(
         Guid serverId,
@@ -548,7 +565,12 @@ public sealed class OutlineServersController : ControllerBase
         var accessUrl = isActive
             ? knownAccessUrl ?? DecryptAccessUrl(key)
             : null;
-        return new(key.Id, key.OutlineServerId, key.OutlineAccessKeyId, key.Name, accessUrl, isActive, key.ExpiresAt, key.DataLimitBytes, key.CreatedAt, key.UpdatedAt);
+        var usage = _db.OutlineAccessKeyUsages.AsNoTracking()
+            .Where(x => x.OutlineAccessKeyId == key.Id)
+            .OrderByDescending(x => x.RecordedAt).ThenByDescending(x => x.Id).FirstOrDefault();
+        var bytes = usage?.BytesTransferred ?? 0;
+        return new(key.Id, key.OutlineServerId, key.OutlineAccessKeyId, key.Name, accessUrl, isActive, key.ExpiresAt, key.DataLimitBytes,
+            bytes, key.DataLimitBytes is null ? null : Math.Max(key.DataLimitBytes.Value - bytes, 0), key.CreatedAt, key.UpdatedAt);
     }
 
     private bool IsEffectivelyActive(OutlineAccessKey key) =>
@@ -625,5 +647,14 @@ public sealed record OutlineAccessKeyResponse(
     bool IsActive,
     DateTime? ExpiresAt,
     long? DataLimitBytes,
+    long BytesTransferred,
+    long? RemainingBytes,
     DateTime CreatedAt,
     DateTime UpdatedAt);
+
+public sealed record OutlineAccessKeyUsageResponse(
+    Guid AccessKeyId,
+    long BytesTransferred,
+    long? DataLimitBytes,
+    long? RemainingBytes,
+    DateTime? RecordedAt);

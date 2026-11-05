@@ -15,6 +15,8 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
 
     public DbSet<UserApiKey> UserApiKeys => Set<UserApiKey>();
 
+    public DbSet<OutlineAccessKeyUsage> OutlineAccessKeyUsages => Set<OutlineAccessKeyUsage>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<User>(entity =>
@@ -89,6 +91,19 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
                 .WithMany(x => x.UserApiKeys)
                 .HasForeignKey(x => x.ApiKeyId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<OutlineAccessKeyUsage>(entity =>
+        {
+            ConfigureBaseEntity(entity);
+            entity.Property(x => x.BytesTransferred).HasColumnType("bigint").IsRequired();
+            entity.Property(x => x.RecordedAt).HasColumnType("datetime(6)").IsRequired();
+            entity.HasIndex(x => new { x.OutlineAccessKeyId, x.RecordedAt })
+                .HasDatabaseName("IX_OutlineAccessKeyUsage_OutlineAccessKeyId_RecordedAt");
+            entity.HasOne(x => x.OutlineAccessKey)
+                .WithMany()
+                .HasForeignKey(x => x.OutlineAccessKeyId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         base.OnModelCreating(modelBuilder);

@@ -25,6 +25,7 @@ services:
       ASPNETCORE_HTTP_PORTS: 8080
       Security__SecretEncryptionKey: ${SECRET_ENCRYPTION_KEY}
       Expiration__PollingIntervalSeconds: ${EXPIRATION__POLLINGINTERVALSECONDS:-60}
+      Usage__PollingIntervalSeconds: ${USAGE__POLLINGINTERVALSECONDS:-60}
       ConnectionStrings__DefaultConnection: Server=mysql;Port=3306;Database=${MYSQL_DATABASE};User=${MYSQL_USER};Password=${MYSQL_PASSWORD}
     ports:
       - "${API_PORT:-8080}:8080"

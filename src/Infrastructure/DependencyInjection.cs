@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using CentralVpnController.Infrastructure.Expiration;
+using CentralVpnController.Infrastructure.Usage;
 
 namespace CentralVpnController.Infrastructure;
 
@@ -36,6 +37,10 @@ public static class DependencyInjection
         services.Configure<AccessKeyExpirationOptions>(configuration.GetSection(AccessKeyExpirationOptions.SectionName));
         services.AddSingleton<AccessKeyExpirationService>();
         services.AddHostedService(serviceProvider => serviceProvider.GetRequiredService<AccessKeyExpirationService>());
+        services.Configure<UsageTrackingOptions>(configuration.GetSection(UsageTrackingOptions.SectionName));
+        services.AddScoped<UsageTrackingService>();
+        services.AddSingleton<UsageTrackingServiceWorker>();
+        services.AddHostedService(serviceProvider => serviceProvider.GetRequiredService<UsageTrackingServiceWorker>());
 
         return services;
     }

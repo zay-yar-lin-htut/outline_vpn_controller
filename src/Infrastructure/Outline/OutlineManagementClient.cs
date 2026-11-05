@@ -191,6 +191,19 @@ public sealed class OutlineManagementClient : IOutlineManagementClient
         await SendNoContentAsync(serverId, "remove access key data limit", httpRequest, cancellationToken);
     }
 
+    public async Task<long> GetAccessKeyUsageAsync(Guid serverId, string outlineAccessKeyId, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(outlineAccessKeyId))
+            throw new ArgumentException("Access key identifier is required.", nameof(outlineAccessKeyId));
+
+        using var request = await CreateAuthenticatedRequestAsync(serverId, HttpMethod.Get, "metrics", cancellationToken);
+        var metrics = await SendJsonAsync<OutlineMetricsDto>(serverId, "get usage metrics", request, cancellationToken);
+        if (metrics.BytesTransferredByUserId is null ||
+            !metrics.BytesTransferredByUserId.TryGetValue(outlineAccessKeyId, out var bytes))
+            return 0;
+        return bytes;
+    }
+
     private async Task<OutlineAccessKeyDto> SendAccessKeyRequestAsync(
         Guid serverId,
         HttpMethod method,
