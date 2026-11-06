@@ -209,8 +209,8 @@ public sealed class UsersController : ControllerBase
         var accessUrl = isActive ? DecryptAccessUrl(key) : null;
         var usage = _db.OutlineAccessKeyUsages.AsNoTracking()
             .Where(x => x.OutlineAccessKeyId == key.Id)
-            .OrderByDescending(x => x.RecordedAt).ThenByDescending(x => x.Id).FirstOrDefault();
-        var bytes = usage?.BytesTransferred ?? 0;
+            .FirstOrDefault();
+        var bytes = usage?.TotalBytesTransferred ?? 0;
         return new(key.Id, key.OutlineServerId, key.OutlineAccessKeyId, key.Name, accessUrl, isActive, key.ExpiresAt, key.DataLimitBytes,
             bytes, key.DataLimitBytes is null ? null : Math.Max(key.DataLimitBytes.Value - bytes, 0), key.CreatedAt, key.UpdatedAt);
     }

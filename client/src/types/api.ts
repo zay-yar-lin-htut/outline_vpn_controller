@@ -35,7 +35,23 @@ export interface Usage {
   bytesTransferred: number;
   dataLimitBytes: number | null;
   remainingBytes: number | null;
-  recordedAt: string | null;
+}
+export interface EventLog {
+  id: string;
+  level: string;
+  eventType: string;
+  message: string;
+  outlineServerId: string | null;
+  outlineAccessKeyId: string | null;
+  createdAt: string;
+}
+export interface KeyArchive {
+  id: string;
+  outlineServerId: string;
+  outlineAccessKeyId: string;
+  keyName: string;
+  reason: string;
+  createdAt: string;
 }
 export interface User {
   id: string;

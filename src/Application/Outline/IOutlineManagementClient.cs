@@ -41,4 +41,9 @@ public interface IOutlineManagementClient
         string outlineAccessKeyId,
         CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("Usage metrics are not supported by this client.");
+
+    Task<IReadOnlyDictionary<string, long>> GetAccessKeyUsagesAsync(
+        Guid serverId,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("Usage metrics are not supported by this client.");
 }

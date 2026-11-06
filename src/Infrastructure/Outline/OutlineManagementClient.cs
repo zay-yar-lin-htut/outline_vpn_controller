@@ -205,6 +205,18 @@ public sealed class OutlineManagementClient : IOutlineManagementClient
         return bytes;
     }
 
+    public async Task<IReadOnlyDictionary<string, long>> GetAccessKeyUsagesAsync(
+        Guid serverId,
+        CancellationToken cancellationToken = default)
+    {
+        using var request = await CreateAuthenticatedRequestAsync(
+            serverId, HttpMethod.Get, "metrics/transfer", cancellationToken);
+        var metrics = await SendJsonAsync<OutlineMetricsDto>(
+            serverId, "get transfer metrics", request, cancellationToken);
+        return metrics.BytesTransferredByUserId
+            ?? new Dictionary<string, long>(StringComparer.Ordinal);
+    }
+
     private async Task<OutlineAccessKeyDto> SendAccessKeyRequestAsync(
         Guid serverId,
         HttpMethod method,

@@ -6,7 +6,9 @@ public sealed class OutlineAccessKeyUsage : BaseEntity
 
     public OutlineAccessKey OutlineAccessKey { get; set; } = null!;
 
-    public long BytesTransferred { get; set; }
+    public long TotalBytesTransferred { get; set; }
 
-    public DateTime RecordedAt { get; set; }
+    public long TodayBytesTransferred { get; set; }
+
+    public long TodayUsage { get; set; }
 }

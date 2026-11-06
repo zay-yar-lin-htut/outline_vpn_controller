@@ -16,6 +16,8 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<UserApiKey> UserApiKeys => Set<UserApiKey>();
 
     public DbSet<OutlineAccessKeyUsage> OutlineAccessKeyUsages => Set<OutlineAccessKeyUsage>();
+    public DbSet<AccessKeyArchive> AccessKeyArchives => Set<AccessKeyArchive>();
+    public DbSet<CentralEventLog> CentralEventLogs => Set<CentralEventLog>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -97,14 +99,34 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         modelBuilder.Entity<OutlineAccessKeyUsage>(entity =>
         {
             ConfigureBaseEntity(entity);
-            entity.Property(x => x.BytesTransferred).HasColumnType("bigint").IsRequired();
-            entity.Property(x => x.RecordedAt).HasColumnType("datetime(6)").IsRequired();
-            entity.HasIndex(x => new { x.OutlineAccessKeyId, x.RecordedAt })
-                .HasDatabaseName("IX_OutlineAccessKeyUsage_OutlineAccessKeyId_RecordedAt");
+            entity.Property(x => x.TotalBytesTransferred).HasColumnType("bigint").IsRequired();
+            entity.Property(x => x.TodayBytesTransferred).HasColumnType("bigint").IsRequired();
+            entity.Property(x => x.TodayUsage).HasColumnType("bigint").IsRequired();
+            entity.HasIndex(x => x.OutlineAccessKeyId)
+                .HasDatabaseName("IX_OutlineAccessKeyUsage_OutlineAccessKeyId");
             entity.HasOne(x => x.OutlineAccessKey)
                 .WithMany()
                 .HasForeignKey(x => x.OutlineAccessKeyId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<AccessKeyArchive>(entity =>
+        {
+            ConfigureBaseEntity(entity);
+            entity.Property(x => x.OutlineAccessKeyId).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.KeyName).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.Reason).HasMaxLength(100).IsRequired();
+            entity.Property(x => x.JsonPayload).HasColumnType("longtext").IsRequired();
+            entity.HasIndex(x => new { x.OutlineServerId, x.CreatedAt });
+        });
+
+        modelBuilder.Entity<CentralEventLog>(entity =>
+        {
+            ConfigureBaseEntity(entity);
+            entity.Property(x => x.Level).HasMaxLength(20).IsRequired();
+            entity.Property(x => x.EventType).HasMaxLength(100).IsRequired();
+            entity.Property(x => x.Message).HasMaxLength(1000).IsRequired();
+            entity.HasIndex(x => x.CreatedAt);
         });
 
         base.OnModelCreating(modelBuilder);

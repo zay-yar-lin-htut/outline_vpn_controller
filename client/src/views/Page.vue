@@ -8,6 +8,7 @@ import {
   usersApi,
   healthApi,
   apiKeysApi,
+  operationsApi,
 } from "../api";
 import { getApiConfig, ApiError } from "../api/client";
 import { useSession } from "../stores/session";
@@ -20,6 +21,8 @@ import type {
   User,
   ApiKeyMetadata,
   ServerInfo,
+  EventLog,
+  KeyArchive,
 } from "../types/api";
 const route = useRoute(),
   router = useRouter(),
@@ -44,6 +47,9 @@ const loading = ref(false),
   keys = ref<AccessKey[]>([]),
   users = ref<User[]>([]),
   apiKeys = ref<ApiKeyMetadata[]>([]),
+  logs = ref<EventLog[]>([]),
+  archives = ref<KeyArchive[]>([]),
+  archiveJson = ref(""),
   serverInfo = ref<ServerInfo | null>(null),
   key = ref<AccessKey | null>(null),
   user = ref<User | null>(null),
@@ -179,6 +185,12 @@ async function load() {
       user.value = await usersApi.get(id.value);
       assigned.value = await usersApi.keys(id.value);
     }
+    if (page.value === "operations" && session.configured) {
+      [logs.value, archives.value] = await Promise.all([
+        operationsApi.logs(),
+        operationsApi.archives(),
+      ]);
+    }
     if (page.value === "settings" && session.configured) {
       try {
         apiKeys.value = await apiKeysApi.list();
@@ -215,6 +227,18 @@ watch(selectedServerId, () => {
 function usagePercent(k: AccessKey) {
   if (!k.dataLimitBytes || k.dataLimitBytes <= 0) return 0;
   return Math.min(100, Math.max(0, (k.bytesTransferred / k.dataLimitBytes) * 100));
+}
+async function viewArchive(id: string) {
+  archiveJson.value = await operationsApi.archiveView(id);
+}
+async function downloadArchive(id: string) {
+  const content = await operationsApi.archiveView(id);
+  const url = URL.createObjectURL(new Blob([content], { type: "application/json" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `access-key-${id}.json`;
+  link.click();
+  URL.revokeObjectURL(url);
 }
 function open(m: string) {
   modal.value = m;
@@ -704,6 +728,35 @@ async function copyOnce() {
         </button>
       </div>
       <p v-if="!assigned.length">No keys assigned.</p>
+    </section></template
+  >
+  <template v-else-if="page === 'operations'"
+    ><div class="toolbar">
+      <span>Synchronization logs and revoked-key JSON archives</span>
+      <button class="button" @click="load"><RefreshCw :size="15" /> Refresh</button>
+    </div>
+    <section class="panel">
+      <h2>Event logs</h2>
+      <div v-if="logs.length" class="table-wrap"><table>
+        <thead><tr><th>Time</th><th>Type</th><th>Message</th></tr></thead>
+        <tbody><tr v-for="log in logs" :key="log.id">
+          <td>{{ date(log.createdAt) }}</td><td>{{ log.eventType }}</td><td>{{ log.message }}</td>
+        </tr></tbody>
+      </table></div>
+      <p v-else>No event logs.</p>
+    </section>
+    <section class="panel">
+      <h2>Key archives</h2>
+      <div v-if="archives.length" class="table-wrap"><table>
+        <thead><tr><th>Key</th><th>Reason</th><th>Created</th><th></th></tr></thead>
+        <tbody><tr v-for="archive in archives" :key="archive.id">
+          <td>{{ archive.keyName }}</td><td>{{ archive.reason }}</td><td>{{ date(archive.createdAt) }}</td>
+          <td><button class="button small" @click="viewArchive(archive.id)">View</button>
+            <button class="button small" @click="downloadArchive(archive.id)">Download</button></td>
+        </tr></tbody>
+      </table></div>
+      <p v-else>No archived keys.</p>
+      <pre v-if="archiveJson" class="archive-json">{{ archiveJson }}</pre>
     </section></template
   >
   <template v-else-if="page === 'settings'"

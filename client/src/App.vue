@@ -10,6 +10,7 @@ import {
   Settings,
   ShieldCheck,
   Users,
+  FileArchive,
 } from "@lucide/vue";
 import { useSession } from "./stores/session";
 const s = useSession(),
@@ -22,6 +23,7 @@ const links = [
   ["/access-keys", "Access Keys", KeyRound],
   ["/users", "Users", Users],
   ["/settings", "Settings", Settings],
+  ["/operations", "Logs & Archives", FileArchive],
 ] as const;
 const title = computed(
   () =>
@@ -31,6 +33,7 @@ const title = computed(
       "access-keys": "Access keys",
       users: "Users",
       settings: "Settings",
+      operations: "Logs & Archives",
     })[r.path.split("/").filter(Boolean)[0] || "dashboard"],
 );
 </script>

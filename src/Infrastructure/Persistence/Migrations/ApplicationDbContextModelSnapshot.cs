@@ -22,6 +22,46 @@ namespace CentralVpnController.Infrastructure.Persistence.Migrations
 
             MySqlModelBuilderExtensions.AutoIncrementColumns(modelBuilder);
 
+            modelBuilder.Entity("CentralVpnController.Domain.AccessKeyArchive", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("JsonPayload")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.Property<string>("KeyName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<string>("OutlineAccessKeyId")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<Guid>("OutlineServerId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OutlineServerId", "CreatedAt");
+
+                    b.ToTable("AccessKeyArchives");
+                });
+
             modelBuilder.Entity("CentralVpnController.Domain.ApiKey", b =>
                 {
                     b.Property<Guid>("Id")
@@ -57,6 +97,45 @@ namespace CentralVpnController.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("ApiKeys");
+                });
+
+            modelBuilder.Entity("CentralVpnController.Domain.CentralEventLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<string>("Level")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)");
+
+                    b.Property<Guid?>("OutlineAccessKeyId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<Guid?>("OutlineServerId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.ToTable("CentralEventLogs");
                 });
 
             modelBuilder.Entity("CentralVpnController.Domain.OutlineAccessKey", b =>
@@ -119,25 +198,28 @@ namespace CentralVpnController.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("char(36)");
 
-                    b.Property<long>("BytesTransferred")
-                        .HasColumnType("bigint");
-
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime(6)");
 
                     b.Property<Guid>("OutlineAccessKeyId")
                         .HasColumnType("char(36)");
 
-                    b.Property<DateTime>("RecordedAt")
-                        .HasColumnType("datetime(6)");
+                    b.Property<long>("TodayBytesTransferred")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("TodayUsage")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("TotalBytesTransferred")
+                        .HasColumnType("bigint");
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("datetime(6)");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("OutlineAccessKeyId", "RecordedAt")
-                        .HasDatabaseName("IX_OutlineAccessKeyUsage_OutlineAccessKeyId_RecordedAt");
+                    b.HasIndex("OutlineAccessKeyId")
+                        .HasDatabaseName("IX_OutlineAccessKeyUsage_OutlineAccessKeyId");
 
                     b.ToTable("OutlineAccessKeyUsages");
                 });

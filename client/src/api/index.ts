@@ -6,6 +6,8 @@ import type {
   ServerInfo,
   Usage,
   User,
+  EventLog,
+  KeyArchive,
 } from "../types/api";
 import { getApiConfig } from "./client";
 export const healthApi = {
@@ -76,4 +78,11 @@ export const apiKeysApi = {
       { name },
     ),
   revoke: (id: string) => del(`/api/api-keys/${id}`),
+};
+export const operationsApi = {
+  logs: () => get<EventLog[]>("/api/operations/logs"),
+  archives: () => get<KeyArchive[]>("/api/operations/archives"),
+  archiveView: (id: string) => get<string>(`/api/operations/archives/${id}/view`),
+  archiveDownloadUrl: (id: string) =>
+    `${getApiConfig().baseUrl}/api/operations/archives/${id}/download`,
 };

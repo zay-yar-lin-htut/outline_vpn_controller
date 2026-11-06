@@ -134,7 +134,13 @@ public sealed class UsageTrackingTests
         await using (var scope = factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            db.OutlineAccessKeyUsages.Add(new OutlineAccessKeyUsage { OutlineAccessKeyId = key!.Id, BytesTransferred = 350, RecordedAt = DateTime.UtcNow });
+            db.OutlineAccessKeyUsages.Add(new OutlineAccessKeyUsage
+            {
+                OutlineAccessKeyId = key!.Id,
+                TotalBytesTransferred = 350,
+                TodayBytesTransferred = 350,
+                TodayUsage = 350
+            });
             await db.SaveChangesAsync();
         }
 
@@ -178,7 +184,7 @@ public sealed class UsageTrackingTests
 
     private sealed record IdResponse(Guid Id);
     private sealed record AccessResponse(Guid Id, long? DataLimitBytes, long BytesTransferred, long? RemainingBytes);
-    private sealed record UsageResponse(Guid AccessKeyId, long BytesTransferred, long? DataLimitBytes, long? RemainingBytes, DateTime? RecordedAt);
+    private sealed record UsageResponse(Guid AccessKeyId, long BytesTransferred, long? DataLimitBytes, long? RemainingBytes);
 
     private sealed class TestHttpClientFactory(HttpMessageHandler handler) : IHttpClientFactory
     {

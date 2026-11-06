@@ -44,6 +44,9 @@ public static class DependencyInjection
         services.Configure<UsageTrackingOptions>(configuration.GetSection(UsageTrackingOptions.SectionName));
         services.AddScoped<UsageTrackingService>();
         services.AddScoped<AccessKeySynchronizationService>();
+        services.Configure<DailyUsageSyncOptions>(configuration.GetSection(DailyUsageSyncOptions.SectionName));
+        services.AddSingleton<DailyUsageSyncWorker>();
+        services.AddHostedService(provider => provider.GetRequiredService<DailyUsageSyncWorker>());
 
         return services;
     }

@@ -362,9 +362,9 @@ public sealed class OutlineServersController : ControllerBase
             .SingleOrDefaultAsync(x => x.Id == id && x.OutlineServerId == serverId, cancellationToken);
         if (key is null) return NotFound();
         var usage = await _usage.GetLatestAsync(id, cancellationToken);
-        var bytes = usage?.BytesTransferred ?? 0;
+        var bytes = usage?.TotalBytesTransferred ?? 0;
         return Ok(new OutlineAccessKeyUsageResponse(id, bytes, key.DataLimitBytes,
-            key.DataLimitBytes is null ? null : Math.Max(key.DataLimitBytes.Value - bytes, 0), usage?.RecordedAt));
+            key.DataLimitBytes is null ? null : Math.Max(key.DataLimitBytes.Value - bytes, 0)));
     }
 
     [HttpPut("{serverId:guid}/access-keys/{id:guid}/expiration")]
@@ -608,8 +608,8 @@ public sealed class OutlineServersController : ControllerBase
             : null;
         var usage = _db.OutlineAccessKeyUsages.AsNoTracking()
             .Where(x => x.OutlineAccessKeyId == key.Id)
-            .OrderByDescending(x => x.RecordedAt).ThenByDescending(x => x.Id).FirstOrDefault();
-        var bytes = usage?.BytesTransferred ?? 0;
+            .FirstOrDefault();
+        var bytes = usage?.TotalBytesTransferred ?? 0;
         return new(key.Id, key.OutlineServerId, key.OutlineAccessKeyId, key.Name, accessUrl, isActive, key.ExpiresAt, key.DataLimitBytes,
             bytes, key.DataLimitBytes is null ? null : Math.Max(key.DataLimitBytes.Value - bytes, 0), key.CreatedAt, key.UpdatedAt);
     }
@@ -698,7 +698,6 @@ public sealed record OutlineAccessKeyUsageResponse(
     Guid AccessKeyId,
     long BytesTransferred,
     long? DataLimitBytes,
-    long? RemainingBytes,
-    DateTime? RecordedAt);
+    long? RemainingBytes);
 
 public sealed record SyncResponse(Guid ServerId, int Changed, DateTime SynchronizedAt);

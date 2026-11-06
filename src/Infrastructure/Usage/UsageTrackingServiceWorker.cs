@@ -56,14 +56,15 @@ public sealed class UsageTrackingServiceWorker : BackgroundService
                 if (bytes < 0) { _logger.LogWarning("Outline returned negative usage for access key {AccessKeyId}.", candidate.Id); continue; }
                 var latest = await db.OutlineAccessKeyUsages.AsNoTracking()
                     .Where(x => x.OutlineAccessKeyId == candidate.Id)
-                    .OrderByDescending(x => x.RecordedAt).ThenByDescending(x => x.Id)
                     .FirstOrDefaultAsync(cancellationToken);
-                if (latest?.BytesTransferred == bytes) continue;
+                if (latest?.TodayBytesTransferred == bytes) continue;
+                var todayUsage = Math.Max(bytes - (latest?.TodayBytesTransferred ?? 0), 0);
                 db.OutlineAccessKeyUsages.Add(new Domain.OutlineAccessKeyUsage
                 {
                     OutlineAccessKeyId = candidate.Id,
-                    BytesTransferred = bytes,
-                    RecordedAt = _timeProvider.GetUtcNow().UtcDateTime
+                    TotalBytesTransferred = (latest?.TotalBytesTransferred ?? 0) + todayUsage,
+                    TodayBytesTransferred = bytes,
+                    TodayUsage = todayUsage
                 });
                 await db.SaveChangesAsync(cancellationToken);
                 collected++;

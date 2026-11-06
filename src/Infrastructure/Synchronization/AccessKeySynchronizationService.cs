@@ -1,6 +1,7 @@
 using CentralVpnController.Application.Outline;
 using CentralVpnController.Application.Security;
 using CentralVpnController.Infrastructure.Persistence;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 
 namespace CentralVpnController.Infrastructure.Synchronization;
@@ -26,6 +27,9 @@ public sealed class AccessKeySynchronizationService(
         var collectUsage = includeUsage;
         var remoteKeys = await outlineClient.GetAccessKeysAsync(serverId, cancellationToken);
         var remoteById = remoteKeys.ToDictionary(x => x.Id, StringComparer.Ordinal);
+        var usages = includeUsage
+            ? await outlineClient.GetAccessKeyUsagesAsync(serverId, cancellationToken)
+            : null;
         var localKeys = await db.OutlineAccessKeys
             .Where(x => x.OutlineServerId == serverId)
             .ToListAsync(cancellationToken);
@@ -68,23 +72,36 @@ public sealed class AccessKeySynchronizationService(
 
             if (collectUsage)
             {
-                var usage = await outlineClient.GetAccessKeyUsageAsync(
-                    serverId, local.OutlineAccessKeyId, cancellationToken);
+                if (!usages!.TryGetValue(local.OutlineAccessKeyId, out var usage))
+                    continue;
                 if (usage < 0) throw new InvalidOperationException("Outline returned negative usage.");
 
-                var latest = await db.OutlineAccessKeyUsages.AsNoTracking()
-                    .Where(x => x.OutlineAccessKeyId == local.Id)
-                    .OrderByDescending(x => x.RecordedAt)
-                    .ThenByDescending(x => x.Id)
-                    .FirstOrDefaultAsync(cancellationToken);
-                if (latest?.BytesTransferred != usage)
+                var latest = await db.OutlineAccessKeyUsages
+                    .FirstOrDefaultAsync(x => x.OutlineAccessKeyId == local.Id, cancellationToken);
+                var todayUsage = Math.Max(usage - (latest?.TodayBytesTransferred ?? 0), 0);
+                if (latest is null)
                 {
                     db.OutlineAccessKeyUsages.Add(new Domain.OutlineAccessKeyUsage
                     {
                         OutlineAccessKeyId = local.Id,
-                        BytesTransferred = usage,
-                        RecordedAt = DateTime.UtcNow
+                        TotalBytesTransferred = usage,
+                        TodayBytesTransferred = usage,
+                        TodayUsage = usage
                     });
+                    changed++;
+                }
+                else if (latest.TodayBytesTransferred != usage)
+                {
+                    latest.TotalBytesTransferred += todayUsage;
+                    latest.TodayBytesTransferred = usage;
+                    latest.TodayUsage = todayUsage;
+                    changed++;
+                }
+
+                var total = latest?.TotalBytesTransferred ?? usage;
+                if (local.DataLimitBytes is long limit && total >= limit)
+                {
+                    await ArchiveAndRevokeAsync(local, total, limit, cancellationToken);
                     changed++;
                 }
             }
@@ -110,19 +127,59 @@ public sealed class AccessKeySynchronizationService(
 
             if (collectUsage)
             {
-                var usage = await outlineClient.GetAccessKeyUsageAsync(
-                    serverId, remote.Id, cancellationToken);
-                if (usage < 0) throw new InvalidOperationException("Outline returned negative usage.");
-                db.OutlineAccessKeyUsages.Add(new Domain.OutlineAccessKeyUsage
-                {
-                    OutlineAccessKeyId = imported.Id,
-                    BytesTransferred = usage,
-                    RecordedAt = DateTime.UtcNow
-                });
+                if (usages!.TryGetValue(remote.Id, out var usage) && usage >= 0)
+                    db.OutlineAccessKeyUsages.Add(new Domain.OutlineAccessKeyUsage
+                    {
+                        OutlineAccessKeyId = imported.Id,
+                        TotalBytesTransferred = usage,
+                        TodayBytesTransferred = usage,
+                        TodayUsage = usage
+                    });
             }
         }
 
         if (changed > 0) await db.SaveChangesAsync(cancellationToken);
         return changed;
+    }
+
+    private async Task ArchiveAndRevokeAsync(
+        Domain.OutlineAccessKey key,
+        long totalBytes,
+        long limitBytes,
+        CancellationToken cancellationToken)
+    {
+        await outlineClient.DeleteAccessKeyAsync(
+            key.OutlineServerId, key.OutlineAccessKeyId, cancellationToken);
+
+        var payload = new
+        {
+            key.Id,
+            key.OutlineServerId,
+            key.OutlineAccessKeyId,
+            key.Name,
+            key.UserId,
+            key.ExpiresAt,
+            key.DataLimitBytes,
+            TotalBytesTransferred = totalBytes,
+            LimitReached = limitBytes,
+            ArchivedAt = DateTime.UtcNow
+        };
+        db.AccessKeyArchives.Add(new Domain.AccessKeyArchive
+        {
+            OutlineServerId = key.OutlineServerId,
+            OutlineAccessKeyId = key.OutlineAccessKeyId,
+            KeyName = key.Name,
+            Reason = "DataLimitReached",
+            JsonPayload = JsonSerializer.Serialize(payload)
+        });
+        db.CentralEventLogs.Add(new Domain.CentralEventLog
+        {
+            Level = "Information",
+            EventType = "AccessKeyRevoked",
+            Message = $"Access key '{key.Name}' reached its data limit and was revoked.",
+            OutlineServerId = key.OutlineServerId,
+            OutlineAccessKeyId = key.Id
+        });
+        db.OutlineAccessKeys.Remove(key);
     }
 }
