@@ -16,7 +16,8 @@ public sealed record OutlineAccessKeyDto(
     [property: JsonPropertyName("password")] string? Password,
     [property: JsonPropertyName("port")] int? Port,
     [property: JsonPropertyName("method")] string? Method,
-    [property: JsonPropertyName("accessUrl")] string? AccessUrl);
+    [property: JsonPropertyName("accessUrl")] string? AccessUrl,
+    [property: JsonPropertyName("dataLimit")] OutlineDataLimitRequest? DataLimit = null);
 
 public sealed record OutlineAccessKeyListDto(
     [property: JsonPropertyName("accessKeys")] IReadOnlyList<OutlineAccessKeyDto> AccessKeys);

@@ -197,7 +197,7 @@ public sealed class OutlineManagementClient : IOutlineManagementClient
         if (string.IsNullOrWhiteSpace(outlineAccessKeyId))
             throw new ArgumentException("Access key identifier is required.", nameof(outlineAccessKeyId));
 
-        using var request = await CreateAuthenticatedRequestAsync(serverId, HttpMethod.Get, "metrics", cancellationToken);
+        using var request = await CreateAuthenticatedRequestAsync(serverId, HttpMethod.Get, "metrics/transfer", cancellationToken);
         var metrics = await SendJsonAsync<OutlineMetricsDto>(serverId, "get usage metrics", request, cancellationToken);
         if (metrics.BytesTransferredByUserId is null ||
             !metrics.BytesTransferredByUserId.TryGetValue(outlineAccessKeyId, out var bytes))

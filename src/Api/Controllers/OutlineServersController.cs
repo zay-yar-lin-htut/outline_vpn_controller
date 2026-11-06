@@ -6,6 +6,7 @@ using CentralVpnController.Domain;
 using CentralVpnController.Infrastructure.Persistence;
 using CentralVpnController.Infrastructure.Usage;
 using CentralVpnController.Infrastructure.Outline;
+using CentralVpnController.Infrastructure.Synchronization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -25,6 +26,7 @@ public sealed class OutlineServersController : ControllerBase
     private readonly ILogger<OutlineServersController> _logger;
     private readonly TimeProvider _timeProvider;
     private readonly UsageTrackingService _usage;
+    private readonly AccessKeySynchronizationService? _synchronization;
 
     public OutlineServersController(
         ApplicationDbContext db,
@@ -32,7 +34,8 @@ public sealed class OutlineServersController : ControllerBase
         IOutlineManagementClient outlineClient,
         ILogger<OutlineServersController> logger,
         TimeProvider? timeProvider = null,
-        UsageTrackingService? usage = null)
+        UsageTrackingService? usage = null,
+        AccessKeySynchronizationService? synchronization = null)
     {
         _db = db;
         _encryption = encryption;
@@ -40,6 +43,26 @@ public sealed class OutlineServersController : ControllerBase
         _logger = logger;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _usage = usage ?? new UsageTrackingService(db);
+        _synchronization = synchronization;
+    }
+
+    [HttpPost("{serverId:guid}/sync")]
+    public async Task<ActionResult<SyncResponse>> Synchronize(
+        Guid serverId,
+        CancellationToken cancellationToken)
+    {
+        if (_synchronization is null) return StatusCode(500);
+        try
+        {
+            var changed = await _synchronization.SynchronizeServerAsync(
+                serverId, includeUsage: true, cancellationToken);
+            return Ok(new SyncResponse(serverId, changed, DateTime.UtcNow));
+        }
+        catch (OutlineServerNotFoundException) { return NotFound(); }
+        catch (OutlineServerInactiveException) { return Conflict(new { error = "The registered Outline server is inactive." }); }
+        catch (OutlineCredentialException) { return StatusCode(502, new { error = "The Outline server credential could not be used." }); }
+        catch (OutlineNetworkException) { return StatusCode(503, new { error = "The Outline server could not be reached." }); }
+        catch (OutlineApiException) { return StatusCode(502, new { error = "The Outline server rejected the synchronization request." }); }
     }
 
     [HttpPost]
@@ -419,6 +442,7 @@ public sealed class OutlineServersController : ControllerBase
                     key.OutlineAccessKeyId,
                     cancellationToken);
             }
+
         }
         catch (OutlineServerNotFoundException)
         {
@@ -676,3 +700,5 @@ public sealed record OutlineAccessKeyUsageResponse(
     long? DataLimitBytes,
     long? RemainingBytes,
     DateTime? RecordedAt);
+
+public sealed record SyncResponse(Guid ServerId, int Changed, DateTime SynchronizedAt);

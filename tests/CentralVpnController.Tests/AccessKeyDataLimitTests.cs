@@ -101,8 +101,31 @@ public sealed class AccessKeyDataLimitTests : IClassFixture<OutlineServerWebAppl
         Assert.Equal(1234, (await _factory.GetAccessKeyAsync(key.Id))!.DataLimitBytes);
     }
 
+    [Fact]
+    public async Task Explicit_sync_reads_remote_limit_and_usage_on_demand()
+    {
+        var client = _factory.CreateClientWithKey(await _factory.SeedApiKeyAsync());
+        var server = await CreateServerAsync(client, "on-demand-sync");
+        var key = await CreateAccessKeyAsync(client, server.Id, 1234);
+
+        var before = StaticOutlineHandler.RequestCount;
+        var sync = await client.PostAsync($"/api/outline-servers/{server.Id}/sync", null);
+        var response = await sync.Content.ReadFromJsonAsync<SyncResponse>();
+
+        Assert.Equal(HttpStatusCode.OK, sync.StatusCode);
+        Assert.NotNull(response);
+        Assert.True(StaticOutlineHandler.RequestCount > before);
+        var stored = await _factory.GetAccessKeyAsync(key.Id);
+        Assert.Equal(1234, stored!.DataLimitBytes);
+
+        var usage = await client.GetFromJsonAsync<UsageResponse>(
+            $"/api/outline-servers/{server.Id}/access-keys/{key.Id}/usage");
+        Assert.Equal(10, usage!.BytesTransferred);
+    }
+
     private async Task<ServerResponse> CreateServerAsync(HttpClient client, string suffix)
     {
+        StaticOutlineHandler.CurrentDataLimitBytes = 1234;
         var response = await client.PostAsJsonAsync("/api/outline-servers", new
         {
             name = $"Phase 9 {suffix} {Guid.NewGuid():N}",
@@ -130,4 +153,6 @@ public sealed class AccessKeyDataLimitTests : IClassFixture<OutlineServerWebAppl
     private sealed record ServerResponse(Guid Id);
     private sealed record UserResponse(Guid Id);
     private sealed record AccessKeyResponse(Guid Id, long? DataLimitBytes);
+    private sealed record SyncResponse(Guid ServerId, int Changed, DateTime SynchronizedAt);
+    private sealed record UsageResponse(Guid AccessKeyId, long BytesTransferred);
 }

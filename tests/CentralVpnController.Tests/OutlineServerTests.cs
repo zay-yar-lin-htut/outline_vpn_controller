@@ -372,6 +372,8 @@ public sealed class StaticOutlineHandler : HttpMessageHandler
 
     public static bool ReturnDataLimitFailure { get; set; }
 
+    public static long? CurrentDataLimitBytes { get; set; } = 1234;
+
     public static int RequestCount { get; private set; }
 
     public static bool ReturnNotFoundForDeletes { get; set; }
@@ -386,10 +388,45 @@ public sealed class StaticOutlineHandler : HttpMessageHandler
         if (request.RequestUri?.AbsolutePath.EndsWith("/data-limit", StringComparison.Ordinal) == true)
         {
             LastDataLimitPath = request.RequestUri.AbsolutePath;
-            LastDataLimitBody = request.Content is null
-                ? null
-                : await request.Content.ReadAsStringAsync(cancellationToken);
+            if (request.Content is not null)
+            {
+                LastDataLimitBody = await request.Content.ReadAsStringAsync(cancellationToken);
+            }
+            if (request.Method == HttpMethod.Get)
+            {
+                if (CurrentDataLimitBytes is null)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.NotFound);
+                }
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(new { limit = new { bytes = CurrentDataLimitBytes.Value } })
+                };
+            }
+            if (request.Method == HttpMethod.Put && !ReturnDataLimitFailure)
+            {
+                var body = await request.Content!.ReadFromJsonAsync<Dictionary<string, Dictionary<string, long>>>(cancellationToken);
+                CurrentDataLimitBytes = body?.GetValueOrDefault("limit")?.GetValueOrDefault("bytes");
+            }
+            if (request.Method == HttpMethod.Delete && !ReturnDataLimitFailure)
+            {
+                CurrentDataLimitBytes = null;
+            }
             return new HttpResponseMessage(ReturnDataLimitFailure ? HttpStatusCode.BadGateway : HttpStatusCode.NoContent);
+        }
+
+        if (request.RequestUri?.AbsolutePath.EndsWith("/metrics/transfer", StringComparison.Ordinal) == true)
+        {
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new
+                {
+                    bytesTransferredByUserId = new Dictionary<string, long>
+                    {
+                        ["remote-access-key"] = 10L
+                    }
+                })
+            };
         }
 
         if (request.RequestUri?.AbsolutePath.EndsWith("/access-keys", StringComparison.Ordinal) == true)
@@ -425,7 +462,7 @@ public sealed class StaticOutlineHandler : HttpMessageHandler
                 {
                     accessKeys = new[]
                     {
-                        new { id = "remote-access-key", name = "Remote Access Key", accessUrl = "ss://sensitive-access-url" }
+                        new { id = "remote-access-key", name = "Remote Access Key", accessUrl = "ss://sensitive-access-url", dataLimit = new { bytes = 1234L } }
                     }
                 })
             };

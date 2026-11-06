@@ -34,7 +34,7 @@ public sealed class UsageTrackingTests
 
         Assert.Equal(3500, usage);
         Assert.Equal(HttpMethod.Get, handler.Request!.Method);
-        Assert.EndsWith("/metrics", handler.Request.RequestUri!.AbsolutePath, StringComparison.Ordinal);
+        Assert.EndsWith("/metrics/transfer", handler.Request.RequestUri!.AbsolutePath, StringComparison.Ordinal);
         Assert.Equal("Bearer outline-secret", handler.Request.Headers.Authorization!.ToString());
         Assert.False(handler.Request.Headers.Contains("X-API-Key"));
     }
