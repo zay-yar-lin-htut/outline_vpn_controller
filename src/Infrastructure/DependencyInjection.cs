@@ -24,6 +24,7 @@ public static class DependencyInjection
         services.AddDbContext<ApplicationDbContext>(options =>
             options.UseMySql(connectionString, new MySqlServerVersion(new Version(8, 0, 0))));
 
+        services.AddMemoryCache();
         services.AddSingleton<IApiKeySecretService, ApiKeySecretService>();
         services.AddSingleton<ISecretEncryptionService>(serviceProvider =>
             new AesGcmSecretEncryptionService(configuration["Security:SecretEncryptionKey"]));

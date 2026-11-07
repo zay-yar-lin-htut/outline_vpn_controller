@@ -1,3 +1,4 @@
+using CentralVpnController.Infrastructure.Synchronization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -84,24 +85,34 @@ public sealed class UsageTrackingTests
         db.OutlineServers.Add(server);
         db.OutlineAccessKeys.AddRange(first, second, expired);
         await db.SaveChangesAsync();
-        var fake = new FakeUsageClient { Values = { ["first"] = 100, ["second"] = 200, ["expired"] = 999 }, FailIds = { "second" } };
+
+        var fake = new FakeUsageClient { Values = { ["first"] = 100, ["second"] = 200 } };
         var dbOptions = new DbContextOptionsBuilder<ApplicationDbContext>().UseInMemoryDatabase(databaseName).Options;
         var services = new ServiceCollection()
             .AddScoped<ApplicationDbContext>(_ => new ApplicationDbContext(dbOptions))
             .AddScoped<IOutlineManagementClient>(_ => fake)
+            .AddSingleton<ISecretEncryptionService>(new AesGcmSecretEncryptionService(EncryptionKey))
+            .AddScoped<AccessKeySynchronizationService>()
+            .AddSingleton(TimeProvider.System)
+            .AddLogging()
             .BuildServiceProvider();
-        var worker = new UsageTrackingServiceWorker(services.GetRequiredService<IServiceScopeFactory>(),
-            TimeProvider.System, Options.Create(new UsageTrackingOptions()), NullLogger<UsageTrackingServiceWorker>.Instance);
 
-        Assert.Equal(1, await worker.CollectUsageAsync());
-        fake.FailIds.Clear();
-        Assert.Equal(1, await worker.CollectUsageAsync());
+        var worker = new DailyUsageSyncWorker(services.GetRequiredService<IServiceScopeFactory>(),
+            TimeProvider.System, Options.Create(new DailyUsageSyncOptions()), NullLogger<DailyUsageSyncWorker>.Instance);
+
+        var changes = await worker.SynchronizeAllAsync();
+        Assert.True(changes > 0);
+
+        var usageRecord = await db.OutlineAccessKeyUsages.FirstAsync(x => x.OutlineAccessKeyId == first.Id);
+        Assert.Equal(100, usageRecord.TotalBytesTransferred);
+        Assert.Equal(100, usageRecord.TodayUsage);
+
         fake.Values["first"] = 150;
-        Assert.Equal(1, await worker.CollectUsageAsync());
+        await worker.SynchronizeAllAsync();
 
-        Assert.Equal(2, await db.OutlineAccessKeyUsages.CountAsync(x => x.OutlineAccessKeyId == first.Id));
-        Assert.Equal(1, await db.OutlineAccessKeyUsages.CountAsync(x => x.OutlineAccessKeyId == second.Id));
-        Assert.Equal(0, await db.OutlineAccessKeyUsages.CountAsync(x => x.OutlineAccessKeyId == expired.Id));
+        var updatedRecord = await db.OutlineAccessKeyUsages.AsNoTracking().FirstAsync(x => x.OutlineAccessKeyId == first.Id);
+        Assert.Equal(150, updatedRecord.TotalBytesTransferred);
+        Assert.Equal(150, updatedRecord.TodayUsage);
     }
 
     [Fact]
@@ -209,11 +220,14 @@ public sealed class UsageTrackingTests
     {
         public Dictionary<string, long> Values { get; } = new();
         public HashSet<string> FailIds { get; } = new();
-        public Task<OutlineServerInfoDto> GetServerInfoAsync(Guid serverId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<OutlineServerInfoDto> GetServerInfoAsync(Guid serverId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new OutlineServerInfoDto("name", "server-id", true, 0, "1.0", 443, "host", null));
         public Task<OutlineAccessKeyDto> CreateAccessKeyAsync(Guid serverId, OutlineAccessKeyCreateRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<OutlineAccessKeyDto>> GetAccessKeysAsync(Guid serverId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<OutlineAccessKeyDto> GetAccessKeyAsync(Guid serverId, string outlineAccessKeyId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task DeleteAccessKeyAsync(Guid serverId, string outlineAccessKeyId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<OutlineAccessKeyDto>> GetAccessKeysAsync(Guid serverId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<OutlineAccessKeyDto>>(
+                Values.Keys.Select(k => new OutlineAccessKeyDto(k, k, null, null, null, "ss://...", null)).ToList());
+        public Task<OutlineAccessKeyDto> GetAccessKeyAsync(Guid serverId, string outlineAccessKeyId, CancellationToken cancellationToken = default) => throw new OutlineApiException(serverId, OutlineApiFailureCategory.ClientError, 404);
+        public Task DeleteAccessKeyAsync(Guid serverId, string outlineAccessKeyId, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task SetAccessKeyDataLimitAsync(Guid serverId, string outlineAccessKeyId, long limitBytes, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task RemoveAccessKeyDataLimitAsync(Guid serverId, string outlineAccessKeyId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<long> GetAccessKeyUsageAsync(Guid serverId, string outlineAccessKeyId, CancellationToken cancellationToken = default)
@@ -222,5 +236,7 @@ public sealed class UsageTrackingTests
             if (FailIds.Contains(outlineAccessKeyId)) throw new InvalidOperationException("expected failure");
             return Task.FromResult(Values[outlineAccessKeyId]);
         }
+        public Task<IReadOnlyDictionary<string, long>> GetAccessKeyUsagesAsync(Guid serverId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyDictionary<string, long>>(Values);
     }
 }

@@ -1,5 +1,6 @@
-using System.Security.Cryptography;
 using CentralVpnController.Api.Authentication;
+using CentralVpnController.Api.Models;
+using CentralVpnController.Api.Services;
 using CentralVpnController.Application.Outline;
 using CentralVpnController.Application.Security;
 using CentralVpnController.Domain;
@@ -18,12 +19,18 @@ public sealed class UsersController : ControllerBase
     private readonly ApplicationDbContext _db;
     private readonly ISecretEncryptionService _encryption;
     private readonly TimeProvider _timeProvider;
+    private readonly AccessKeyResponseFactory _responseFactory;
 
-    public UsersController(ApplicationDbContext db, ISecretEncryptionService encryption, TimeProvider timeProvider)
+    public UsersController(
+        ApplicationDbContext db,
+        ISecretEncryptionService encryption,
+        TimeProvider? timeProvider = null,
+        AccessKeyResponseFactory? responseFactory = null)
     {
         _db = db;
         _encryption = encryption;
-        _timeProvider = timeProvider;
+        _timeProvider = timeProvider ?? TimeProvider.System;
+        _responseFactory = responseFactory ?? new AccessKeyResponseFactory(encryption, db, _timeProvider);
     }
 
     [HttpPost]
@@ -113,7 +120,7 @@ public sealed class UsersController : ControllerBase
             return NotFound();
         }
 
-        if (!IsEffectivelyActive(accessKey))
+        if (!_responseFactory.IsEffectivelyActive(accessKey))
         {
             return Conflict(new { error = "An inactive access key cannot be assigned." });
         }
@@ -127,7 +134,7 @@ public sealed class UsersController : ControllerBase
         {
             try
             {
-                return Ok(ToAccessKeyResponse(accessKey));
+                return Ok(_responseFactory.CreateResponse(accessKey));
             }
             catch (OutlineAccessKeySecretException)
             {
@@ -147,7 +154,7 @@ public sealed class UsersController : ControllerBase
 
         try
         {
-            return Ok(ToAccessKeyResponse(accessKey));
+            return Ok(_responseFactory.CreateResponse(accessKey));
         }
         catch (OutlineAccessKeySecretException)
         {
@@ -170,9 +177,14 @@ public sealed class UsersController : ControllerBase
             .OrderBy(x => x.Name)
             .ToListAsync(cancellationToken);
 
+        var keyIds = keys.Select(x => x.Id).ToList();
+        var usageMap = await _db.OutlineAccessKeyUsages.AsNoTracking()
+            .Where(x => keyIds.Contains(x.OutlineAccessKeyId))
+            .ToDictionaryAsync(x => x.OutlineAccessKeyId, x => x.TotalBytesTransferred, cancellationToken);
+
         try
         {
-            return Ok(keys.Select(ToAccessKeyResponse).ToList());
+            return Ok(keys.Select(x => _responseFactory.CreateResponse(x, usageMap)).ToList());
         }
         catch (OutlineAccessKeySecretException)
         {
@@ -203,43 +215,6 @@ public sealed class UsersController : ControllerBase
         return NoContent();
     }
 
-    private OutlineAccessKeyResponse ToAccessKeyResponse(OutlineAccessKey key)
-    {
-        var isActive = IsEffectivelyActive(key);
-        var accessUrl = isActive ? DecryptAccessUrl(key) : null;
-        var usage = _db.OutlineAccessKeyUsages.AsNoTracking()
-            .Where(x => x.OutlineAccessKeyId == key.Id)
-            .FirstOrDefault();
-        var bytes = usage?.TotalBytesTransferred ?? 0;
-        return new(key.Id, key.OutlineServerId, key.OutlineAccessKeyId, key.Name, accessUrl, isActive, key.ExpiresAt, key.DataLimitBytes,
-            bytes, key.DataLimitBytes is null ? null : Math.Max(key.DataLimitBytes.Value - bytes, 0), key.CreatedAt, key.UpdatedAt);
-    }
-
-    private bool IsEffectivelyActive(OutlineAccessKey key) =>
-        key.IsActive && (!key.ExpiresAt.HasValue || key.ExpiresAt.Value > _timeProvider.GetUtcNow().UtcDateTime);
-
-    private string DecryptAccessUrl(OutlineAccessKey key)
-    {
-        try
-        {
-            return _encryption.Decrypt(key.AccessUrlEncrypted);
-        }
-        catch (Exception exception) when (exception is CryptographicException or InvalidOperationException or ArgumentException)
-        {
-            throw new OutlineAccessKeySecretException(key.Id, exception);
-        }
-    }
-
     private static UserResponse ToUserResponse(User user) =>
         new(user.Id, user.ExternalId, user.DisplayName, user.IsActive, user.CreatedAt, user.UpdatedAt);
 }
-
-public sealed record CreateUserRequest(string? ExternalId, string? DisplayName);
-
-public sealed record UserResponse(
-    Guid Id,
-    string ExternalId,
-    string? DisplayName,
-    bool IsActive,
-    DateTime CreatedAt,
-    DateTime UpdatedAt);

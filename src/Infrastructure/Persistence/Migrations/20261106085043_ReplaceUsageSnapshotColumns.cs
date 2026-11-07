@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
@@ -11,6 +11,11 @@ namespace CentralVpnController.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.CreateIndex(
+                name: "IX_OutlineAccessKeyUsage_OutlineAccessKeyId",
+                table: "OutlineAccessKeyUsages",
+                column: "OutlineAccessKeyId");
+
             migrationBuilder.DropIndex(
                 name: "IX_OutlineAccessKeyUsage_OutlineAccessKeyId_RecordedAt",
                 table: "OutlineAccessKeyUsages");
@@ -40,13 +45,7 @@ namespace CentralVpnController.Infrastructure.Persistence.Migrations
 
             migrationBuilder.Sql(
                 "UPDATE `OutlineAccessKeyUsages` SET `TodayBytesTransferred` = `TotalBytesTransferred`, `TodayUsage` = 0;");
-
-            migrationBuilder.CreateIndex(
-                name: "IX_OutlineAccessKeyUsage_OutlineAccessKeyId",
-                table: "OutlineAccessKeyUsages",
-                column: "OutlineAccessKeyId");
         }
-
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {

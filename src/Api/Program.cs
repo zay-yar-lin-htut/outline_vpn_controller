@@ -1,12 +1,14 @@
 using CentralVpnController.Infrastructure;
 using CentralVpnController.Infrastructure.Persistence;
 using CentralVpnController.Api.Authentication;
+using CentralVpnController.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authentication;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddScoped<AccessKeyResponseFactory>();
 builder.Services.AddControllers();
 
 builder.Services.AddCors(options => options.AddPolicy("ClientApp", policy =>

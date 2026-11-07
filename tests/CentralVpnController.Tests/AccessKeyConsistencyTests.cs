@@ -1,3 +1,4 @@
+using CentralVpnController.Api.Models;
 using CentralVpnController.Api.Controllers;
 using CentralVpnController.Application.Outline;
 using CentralVpnController.Application.Outline.Models;

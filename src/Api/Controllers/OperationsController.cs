@@ -1,4 +1,5 @@
 using CentralVpnController.Api.Authentication;
+using CentralVpnController.Api.Models;
 using CentralVpnController.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -64,11 +65,3 @@ public sealed class OperationsController(ApplicationDbContext db) : ControllerBa
             : Content(archive.JsonPayload, "application/json");
     }
 }
-
-public sealed record EventLogResponse(
-    Guid Id, string Level, string EventType, string Message,
-    Guid? OutlineServerId, Guid? OutlineAccessKeyId, DateTime CreatedAt);
-
-public sealed record ArchiveResponse(
-    Guid Id, Guid OutlineServerId, string OutlineAccessKeyId,
-    string KeyName, string Reason, DateTime CreatedAt);

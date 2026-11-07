@@ -1,15 +1,19 @@
 using CentralVpnController.Application.Outline;
 using CentralVpnController.Application.Security;
 using CentralVpnController.Infrastructure.Persistence;
+using CentralVpnController.Infrastructure.Usage;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace CentralVpnController.Infrastructure.Synchronization;
 
 public sealed class AccessKeySynchronizationService(
     ApplicationDbContext db,
     IOutlineManagementClient outlineClient,
-    ISecretEncryptionService encryption)
+    ISecretEncryptionService encryption,
+    TimeProvider? timeProvider = null,
+    IOptions<DailyUsageSyncOptions>? options = null)
 {
     public async Task<int> SynchronizeServerAsync(
         Guid serverId,
@@ -76,9 +80,12 @@ public sealed class AccessKeySynchronizationService(
                     continue;
                 if (usage < 0) throw new InvalidOperationException("Outline returned negative usage.");
 
+                var nowUtc = (timeProvider ?? TimeProvider.System).GetUtcNow();
+                var timeZone = ResolveTimeZone(options?.Value.TimeZoneId ?? "Asia/Yangon");
+                var localToday = TimeZoneInfo.ConvertTime(nowUtc, timeZone).Date;
+
                 var latest = await db.OutlineAccessKeyUsages
                     .FirstOrDefaultAsync(x => x.OutlineAccessKeyId == local.Id, cancellationToken);
-                var todayUsage = Math.Max(usage - (latest?.TodayBytesTransferred ?? 0), 0);
                 if (latest is null)
                 {
                     db.OutlineAccessKeyUsages.Add(new Domain.OutlineAccessKeyUsage
@@ -90,12 +97,26 @@ public sealed class AccessKeySynchronizationService(
                     });
                     changed++;
                 }
-                else if (latest.TodayBytesTransferred != usage)
+                else
                 {
-                    latest.TotalBytesTransferred += todayUsage;
-                    latest.TodayBytesTransferred = usage;
-                    latest.TodayUsage = todayUsage;
-                    changed++;
+                    var lastUpdatedLocal = TimeZoneInfo.ConvertTime(new DateTimeOffset(latest.UpdatedAt, TimeSpan.Zero), timeZone).Date;
+                    var isNewDay = localToday > lastUpdatedLocal;
+                    var delta = Math.Max(usage - latest.TodayBytesTransferred, 0);
+
+                    if (isNewDay)
+                    {
+                        latest.TotalBytesTransferred += delta;
+                        latest.TodayBytesTransferred = usage;
+                        latest.TodayUsage = delta;
+                        changed++;
+                    }
+                    else if (latest.TodayBytesTransferred != usage)
+                    {
+                        latest.TotalBytesTransferred += delta;
+                        latest.TodayBytesTransferred = usage;
+                        latest.TodayUsage += delta;
+                        changed++;
+                    }
                 }
 
                 var total = latest?.TotalBytesTransferred ?? usage;
@@ -140,6 +161,17 @@ public sealed class AccessKeySynchronizationService(
 
         if (changed > 0) await db.SaveChangesAsync(cancellationToken);
         return changed;
+    }
+
+    private static TimeZoneInfo ResolveTimeZone(string id)
+    {
+        try { return TimeZoneInfo.FindSystemTimeZoneById(id); }
+        catch (TimeZoneNotFoundException)
+        {
+            return id.Equals("Asia/Yangon", StringComparison.OrdinalIgnoreCase)
+                ? TimeZoneInfo.FindSystemTimeZoneById("Myanmar Standard Time")
+                : TimeZoneInfo.Utc;
+        }
     }
 
     private async Task ArchiveAndRevokeAsync(
